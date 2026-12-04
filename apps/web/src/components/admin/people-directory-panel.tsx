@@ -2,6 +2,7 @@
 
 import { FormEvent, useEffect, useState } from "react";
 import Link from "next/link";
+import { FayedaVerifyPanel } from "@/components/fayeda/fayeda-verify-panel";
 import { StaffPermissionsDrawer } from "@/components/teachers/staff-permissions-drawer";
 import { listGrades } from "@/lib/school-setup";
 import type { GradeWithSections } from "@/lib/api";
@@ -62,6 +63,7 @@ export function PeopleDirectoryPanel({ group }: Props) {
 
   const [email, setEmail] = useState("");
   const [firstName, setFirstName] = useState("");
+  const [fayedaToken, setFayedaToken] = useState<string | undefined>();
   const [lastName, setLastName] = useState("");
   const [password, setPassword] = useState("");
   const [roleTemplateSlug, setRoleTemplateSlug] = useState(
@@ -128,6 +130,7 @@ export function PeopleDirectoryPanel({ group }: Props) {
   function resetForm() {
     setEmail("");
     setFirstName("");
+    setFayedaToken(undefined);
     setLastName("");
     setPassword("");
     setRoleTemplateSlug(isTeachers ? "subject_teacher" : "reception");
@@ -231,6 +234,7 @@ export function PeopleDirectoryPanel({ group }: Props) {
             isTeachers && homeroomGradeId ? homeroomGradeId : undefined,
           homeroomSectionId:
             isTeachers && homeroomSectionId ? homeroomSectionId : undefined,
+          fayedaVerificationToken: fayedaToken,
         });
       }
       setDrawerOpen(false);
@@ -428,6 +432,16 @@ export function PeopleDirectoryPanel({ group }: Props) {
                   : t("peopleDirectoryUi.addStaffTitle")}
             </h2>
             <form className="tch-drawer" onSubmit={(e) => void onSubmit(e)}>
+              {!editTarget ? (
+                <FayedaVerifyPanel
+                  onVerified={(profile) => {
+                    setFayedaToken(profile.verificationToken);
+                    setFirstName(profile.firstName);
+                    setLastName(profile.lastName);
+                  }}
+                  onClear={() => setFayedaToken(undefined)}
+                />
+              ) : null}
               <label>
                 {t("peopleDirectoryUi.fieldRole")}
                 <select

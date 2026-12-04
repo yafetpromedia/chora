@@ -3,7 +3,6 @@
 import { Suspense, useCallback, useEffect, useMemo, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { StudentIdCardBulkSheet } from "@/components/students/student-id-card-bulk-sheet";
-import { StudentIdCardFullPrintList } from "@/components/students/student-id-card-full-print-list";
 import { AUTH_TOKEN_KEY } from "@/lib/auth";
 import { buildCardQrMap } from "@/lib/student-card-qr";
 import {
@@ -13,6 +12,7 @@ import {
 } from "@/lib/student-card-print";
 import { countStudentIdCards, listStudentIdCards, type StudentIdCard } from "@/lib/student-cards";
 import { BRAND_NAME } from "@/lib/brand";
+import { prepareAndPrint } from "@/lib/id-card-print";
 import { useLocale } from "@/components/i18n/locale-provider";
 
 function parseFilters(params: URLSearchParams) {
@@ -46,9 +46,8 @@ function BulkPrintPageInner() {
   const batchCount = total > 0 ? Math.ceil(total / filters.batchSize) : 0;
   const batchStart = filters.all ? 0 : filters.batch * filters.batchSize;
   const batchEnd = filters.all ? total : Math.min(total, batchStart + filters.batchSize);
-  const pageOffset = filters.all
-    ? 0
-    : Math.floor(batchStart / (filters.perPage === "8" ? 8 : 6));
+  const cardsPerSheet = 8;
+  const pageOffset = filters.all ? 0 : Math.floor(batchStart / cardsPerSheet);
 
   const loadAllCards = useCallback(async () => {
     const all: StudentIdCard[] = [];
@@ -151,8 +150,7 @@ function BulkPrintPageInner() {
 
   useEffect(() => {
     if (phase !== "ready" || cards.length === 0) return;
-    const t = window.setTimeout(() => window.print(), 600);
-    return () => window.clearTimeout(t);
+    void prepareAndPrint(document.querySelector(".sid-print-page"));
   }, [phase, cards.length]);
 
   const filterLabel = useMemo(() => {
@@ -219,7 +217,7 @@ function BulkPrintPageInner() {
 
   return (
     <div className="sid-print-page sid-print-page--bulk">
-      <header className="sid-print-meta sid-print-meta--page">
+      <header className="sid-print-meta sid-print-meta--page no-print">
         <div className="sid-print-meta__row">
           {cards[0]?.schoolLogoUrl ? (
             // eslint-disable-next-line @next/next/no-img-element
@@ -248,18 +246,14 @@ function BulkPrintPageInner() {
           </div>
         </div>
         <ul className="sid-print-checklist">
-          {filters.style === "full" ? (
-            <li>{t("idCardPrintChromeUi.checklistFullCard")}</li>
-          ) : (
-            <li>
-              {t("idCardPrintChromeUi.checklistMini", {
-                count: filters.perPage === "8" ? 8 : 6,
-                sides: filters.duplex
-                  ? t("idCardPrintChromeUi.frontBackGroup")
-                  : t("idCardPrintChromeUi.frontsOnly"),
-              })}
-            </li>
-          )}
+          <li>
+            {t("idCardPrintChromeUi.checklistMini", {
+              count: 8,
+              sides: filters.duplex
+                ? t("idCardPrintChromeUi.frontBackGroup")
+                : t("idCardPrintChromeUi.frontsOnly"),
+            })}
+          </li>
           <li>{t("idCardPrintChromeUi.printBackgroundsLine")}</li>
           {filters.duplex ? <li>{t("idCardPrintChromeUi.doubleSidedLong")}</li> : null}
           <li>{t("idCardPrintChromeUi.savePdfShops")}</li>
@@ -269,17 +263,13 @@ function BulkPrintPageInner() {
         </p>
       </header>
 
-      {filters.style === "full" ? (
-        <StudentIdCardFullPrintList cards={cards} duplex={filters.duplex} qrMap={qrMap} />
-      ) : (
-        <StudentIdCardBulkSheet
-          cards={cards}
-          perPage={filters.perPage}
-          duplex={filters.duplex}
-          qrMap={qrMap}
-          pageOffset={pageOffset}
-        />
-      )}
+      <StudentIdCardBulkSheet
+        cards={cards}
+        perPage="8"
+        duplex={filters.duplex}
+        qrMap={qrMap}
+        pageOffset={pageOffset}
+      />
 
       {!filters.all && batchCount > 1 && filters.batch + 1 < batchCount ? (
         <p className="sid-print-batch-nav no-print">

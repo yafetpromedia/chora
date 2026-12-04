@@ -96,6 +96,10 @@ export function StaffAttendanceWorkspace() {
   const [toast, setToast] = useState("");
   const [modal, setModal] = useState<ModalMode>(null);
   const [history, setHistory] = useState<StaffAttendanceRecord[]>([]);
+  const [historyPhase, setHistoryPhase] = useState<"idle" | "loading" | "ready" | "error">(
+    "idle",
+  );
+  const [qrLoaded, setQrLoaded] = useState(false);
   const [historyName, setHistoryName] = useState("");
   const [formStatus, setFormStatus] =
     useState<StaffAttendanceStatus>("present");
@@ -174,13 +178,10 @@ export function StaffAttendanceWorkspace() {
       },
     });
     setHistory([]);
-    void getStaffAttendanceHistory(userId)
-      .then(setHistory)
-      .catch((err) =>
-        setError(
-          err instanceof Error ? err.message : t("staffAttendanceUi.historyLoadFailed"),
-        ),
-      );
+    setQrInfo(null);
+    setHistoryPhase("loading");
+    setQrLoaded(false);
+    void loadPerson(userId);
   }, [searchParams]);
 
   async function onSearchSubmit(e: FormEvent) {
@@ -240,23 +241,32 @@ export function StaffAttendanceWorkspace() {
     setModal({ type: "correct", row });
   }
 
-  async function openHistory(row: StaffAttendanceDayRow) {
-    setHistoryName(row.employeeName);
-    setModal({ type: "history", row });
+  async function loadPerson(userId: string) {
     setHistory([]);
     setQrInfo(null);
+    setHistoryPhase("loading");
+    setQrLoaded(false);
     try {
       const [hist, qr] = await Promise.all([
-        getStaffAttendanceHistory(row.userId),
-        canQr ? getStaffQr(row.userId).catch(() => null) : Promise.resolve(null),
+        getStaffAttendanceHistory(userId),
+        canQr ? getStaffQr(userId).catch(() => null) : Promise.resolve(null),
       ]);
       setHistory(hist);
       setQrInfo(qr);
+      setHistoryPhase("ready");
+      setQrLoaded(true);
     } catch (err) {
+      setHistoryPhase("error");
       setError(
         err instanceof Error ? err.message : t("staffAttendanceUi.historyLoadFailed"),
       );
     }
+  }
+
+  async function openHistory(row: StaffAttendanceDayRow) {
+    setHistoryName(row.employeeName);
+    setModal({ type: "history", row });
+    await loadPerson(row.userId);
   }
 
   async function onBulkMarkAbsent(unmarked: number) {
@@ -970,11 +980,13 @@ export function StaffAttendanceWorkspace() {
                             : "none"
                         }`}
                       >
-                        {qrInfo
-                          ? qrInfo.active
-                            ? t("staffAttendanceUi.qrActive")
-                            : t("staffAttendanceUi.qrDeactivated")
-                          : t("staffAttendanceUi.qrNotIssued")}
+                        {!qrLoaded
+                          ? "…"
+                          : qrInfo
+                            ? qrInfo.active
+                              ? t("staffAttendanceUi.qrActive")
+                              : t("staffAttendanceUi.qrDeactivated")
+                            : t("staffAttendanceUi.qrNotIssued")}
                       </span>
                     </div>
                     {qrInfo ? (
@@ -1055,15 +1067,29 @@ export function StaffAttendanceWorkspace() {
                     <h4 className="sa-history__title">
                       {t("staffAttendanceUi.recentRecords")}
                     </h4>
-                    <span className="sa-history__count">
-                      {history.length === 1
-                        ? t("staffAttendanceUi.dayOne")
-                        : t("staffAttendanceUi.daysMany", {
-                            count: history.length,
-                          })}
-                    </span>
+                    {historyPhase === "ready" ? (
+                      <span className="sa-history__count">
+                        {history.length === 1
+                          ? t("staffAttendanceUi.dayOne")
+                          : t("staffAttendanceUi.daysMany", {
+                              count: history.length,
+                            })}
+                      </span>
+                    ) : null}
                   </div>
-                  {!history.length ? (
+                  {historyPhase === "loading" ? (
+                    <div className="sa-history__empty">
+                      <p className="sa-history__empty-sub">
+                        {t("staffAttendanceUi.historyLoading")}
+                      </p>
+                    </div>
+                  ) : historyPhase === "error" ? (
+                    <div className="sa-history__empty">
+                      <p className="sa-history__empty-title">
+                        {t("staffAttendanceUi.historyLoadFailed")}
+                      </p>
+                    </div>
+                  ) : !history.length ? (
                     <div className="sa-history__empty">
                       <span className="sa-history__empty-icon" aria-hidden>
                         <DashIcon name="attendance" className="dash-icon--sm" />

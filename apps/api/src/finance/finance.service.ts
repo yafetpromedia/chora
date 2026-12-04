@@ -13,6 +13,7 @@ import { AssignGradeFeesDto } from './dto/assign-grade-fees.dto';
 import { CreateAcademicYearDto } from './dto/create-academic-year.dto';
 import { CreateFeeScheduleDto } from './dto/create-fee-schedule.dto';
 import { EmailService } from '../email/email.service';
+import { AcademicPromotionService } from '../results/academic-promotion.service';
 import { RecordPaymentDto } from './dto/record-payment.dto';
 
 export function computeAmountDue(
@@ -38,6 +39,7 @@ export class FinanceService {
     private readonly subscriptionsService: SubscriptionsService,
     private readonly chapaService: ChapaService,
     @Optional() private readonly email?: EmailService,
+    @Optional() private readonly promotion?: AcademicPromotionService,
   ) {}
 
   async seedDemoFinance(schoolId: string) {
@@ -570,6 +572,7 @@ export class FinanceService {
 
     for (const feeId of touchedFeeIds) {
       await this.recalcFeeStatus(feeId);
+      await this.promotion?.confirmRegistrationFromFee(feeId);
     }
 
     return this.getPaymentReceipt(schoolId, payment.id);
@@ -638,29 +641,48 @@ export class FinanceService {
     const start = new Date(now.getFullYear(), now.getMonth(), 1);
     const end = new Date(now.getFullYear(), now.getMonth() + 1, 0, 23, 59, 59);
 
-    const [fees, paymentsInMonth, allPayments] = await Promise.all([
-      this.prisma.studentFee.findMany({
-        where: { schoolId },
-        select: {
-          amountDueCents: true,
-          paidAmountCents: true,
-          status: true,
-          studentProfileId: true,
-        },
-      }),
-      this.prisma.payment.aggregate({
-        where: {
-          schoolId,
-          status: PaymentStatus.COMPLETED,
-          paidAt: { gte: start, lte: end },
-        },
-        _sum: { amountCents: true },
-      }),
-      this.prisma.payment.findMany({
-        where: { schoolId, status: PaymentStatus.COMPLETED },
-        select: { studentProfileId: true },
-      }),
-    ]);
+    const trendStart = new Date(now.getFullYear(), now.getMonth() - 5, 1);
+    const monthKeys: string[] = [];
+    for (let i = 5; i >= 0; i -= 1) {
+      const d = new Date(now.getFullYear(), now.getMonth() - i, 1);
+      monthKeys.push(
+        `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`,
+      );
+    }
+
+    const [fees, paymentsInMonth, allPayments, trendPayments] =
+      await Promise.all([
+        this.prisma.studentFee.findMany({
+          where: { schoolId },
+          select: {
+            amountDueCents: true,
+            paidAmountCents: true,
+            status: true,
+            studentProfileId: true,
+            feeType: { select: { name: true } },
+          },
+        }),
+        this.prisma.payment.aggregate({
+          where: {
+            schoolId,
+            status: PaymentStatus.COMPLETED,
+            paidAt: { gte: start, lte: end },
+          },
+          _sum: { amountCents: true },
+        }),
+        this.prisma.payment.findMany({
+          where: { schoolId, status: PaymentStatus.COMPLETED },
+          select: { studentProfileId: true },
+        }),
+        this.prisma.payment.findMany({
+          where: {
+            schoolId,
+            status: PaymentStatus.COMPLETED,
+            paidAt: { gte: trendStart, lte: end },
+          },
+          select: { amountCents: true, paidAt: true },
+        }),
+      ]);
 
     const expectedRevenue = fees.reduce((s, f) => s + f.amountDueCents, 0);
     const collected = fees.reduce((s, f) => s + f.paidAmountCents, 0);
@@ -673,6 +695,47 @@ export class FinanceService {
 
     const paidProfiles = new Set(allPayments.map((p) => p.studentProfileId));
 
+    const collectedByMonth = new Map(monthKeys.map((key) => [key, 0]));
+    for (const payment of trendPayments) {
+      const key = `${payment.paidAt.getFullYear()}-${String(payment.paidAt.getMonth() + 1).padStart(2, '0')}`;
+      if (collectedByMonth.has(key)) {
+        collectedByMonth.set(
+          key,
+          (collectedByMonth.get(key) ?? 0) + payment.amountCents,
+        );
+      }
+    }
+
+    const typeTotals = new Map<
+      string,
+      { dueCents: number; collectedCents: number }
+    >();
+    const statusTotals = new Map<
+      string,
+      { count: number; balanceCents: number }
+    >();
+    for (const fee of fees) {
+      const typeName = fee.feeType.name;
+      const typeRow = typeTotals.get(typeName) ?? {
+        dueCents: 0,
+        collectedCents: 0,
+      };
+      typeRow.dueCents += fee.amountDueCents;
+      typeRow.collectedCents += fee.paidAmountCents;
+      typeTotals.set(typeName, typeRow);
+
+      const statusRow = statusTotals.get(fee.status) ?? {
+        count: 0,
+        balanceCents: 0,
+      };
+      statusRow.count += 1;
+      statusRow.balanceCents += Math.max(
+        0,
+        fee.amountDueCents - fee.paidAmountCents,
+      );
+      statusTotals.set(fee.status, statusRow);
+    }
+
     return {
       month: `${start.getFullYear()}-${String(start.getMonth() + 1).padStart(2, '0')}`,
       expectedRevenueCents: expectedRevenue,
@@ -682,6 +745,18 @@ export class FinanceService {
       paidStudents: paidProfiles.size,
       unpaidStudents: Math.max(0, studentsWithFees.size - paidProfiles.size),
       overdueFeesCount: overdueCount,
+      monthlyCollections: monthKeys.map((monthKey) => ({
+        month: monthKey,
+        collectedCents: collectedByMonth.get(monthKey) ?? 0,
+      })),
+      byFeeType: [...typeTotals.entries()]
+        .map(([name, totals]) => ({ name, ...totals }))
+        .sort((a, b) => b.dueCents - a.dueCents)
+        .slice(0, 6),
+      byStatus: [...statusTotals.entries()].map(([status, totals]) => ({
+        status,
+        ...totals,
+      })),
     };
   }
 
@@ -1300,6 +1375,7 @@ export class FinanceService {
 
     for (const feeId of touchedFeeIds) {
       await this.recalcFeeStatus(feeId);
+      await this.promotion?.confirmRegistrationFromFee(feeId);
     }
 
     await this.notifyParentPaymentApproved(

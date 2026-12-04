@@ -457,10 +457,57 @@ export const adminStudentCardsPageUiEn = {
   allSections: "All sections",
   showCardBack: "Show card back",
   refresh: "Refresh",
+  downloadPng: "Download PNGs",
+  savingPng: "Saving…",
+  pngFailed: "Could not save the PNG. Try again.",
   loadingCards: "Loading cards…",
   emptyClass:
     "No students in this class. Try “All grades” or enroll students first.",
   emptySchool: "No students yet. Register students from the Students page.",
+};
+
+export const adminStaffCardsPageUiEn = {
+  loadFailed: "Could not load cards",
+  backfillFailed: "Could not generate staff IDs",
+  backTeachers: "Teachers",
+  title: "Staff ID cards",
+  subtitle: "Preview staff cards, then print the set you need.",
+  shown: "shown",
+  generate: "Generate missing IDs",
+  print: "Print all",
+  search: "Search",
+  searchPlaceholder: "Name, staff ID, or card code",
+  showCardBack: "Show card back",
+  refresh: "Refresh",
+  downloadPng: "Download PNGs",
+  savingPng: "Saving…",
+  pngFailed: "Could not save the PNG. Try again.",
+  loadingCards: "Loading staff cards…",
+  empty: "No staff cards yet. Add teachers, then generate the missing IDs.",
+  emptySearch: "No staff cards match that search.",
+  updated: "Updated {ids} teacher IDs and {cards} card codes.",
+};
+
+export const adminStaffCardsPageUiAm = {
+  loadFailed: "ካርዶች መጫን አልተቻለም",
+  backfillFailed: "የሰራተኛ መለያ መፍጠር አልተቻለም",
+  backTeachers: "መምህራን",
+  title: "የሰራተኛ መታወቂያዎች",
+  subtitle: "የሰራተኛ ካርዶችን ቅድመ ዕይታ ያድርጉ፣ ከዚያ የሚፈልጉትን አትሙ።",
+  shown: "የታየ",
+  generate: "የጎደሉ መለያዎችን ፍጠር",
+  print: "ሁሉንም አትም",
+  search: "ፈልግ",
+  searchPlaceholder: "ስም፣ የሰራተኛ መለያ ወይም የካርድ ኮድ",
+  showCardBack: "የካርድ ጀርባ አሳይ",
+  refresh: "አድስ",
+  downloadPng: "PNG አውርድ",
+  savingPng: "በማስቀመጥ ላይ…",
+  pngFailed: "PNG ማስቀመጥ አልተቻለም። እንደገና ይሞክሩ።",
+  loadingCards: "የሰራተኛ ካርዶች በመጫን ላይ…",
+  empty: "እስካሁን የሰራተኛ ካርድ የለም። መምህራንን ይጨምሩ፣ ከዚያ የጎደሉ መለያዎችን ይፍጠሩ።",
+  emptySearch: "ከዚህ ፍለጋ ጋር የሚዛመድ ካርድ የለም።",
+  updated: "{ids} የመምህር መለያዎች እና {cards} የካርድ ኮዶች ተዘምነዋል።",
 };
 
 export const adminStudentCardsPageUiAm = {
@@ -479,6 +526,9 @@ export const adminStudentCardsPageUiAm = {
   allSections: "ሁሉም ክፍፍሎች",
   showCardBack: "የካርድ ጀርባ አሳይ",
   refresh: "አድስ",
+  downloadPng: "PNG አውርድ",
+  savingPng: "በማስቀመጥ ላይ…",
+  pngFailed: "PNG ማስቀመጥ አልተቻለም። እንደገና ይሞክሩ።",
   loadingCards: "ካርዶች በመጫን ላይ…",
   emptyClass:
     "በዚህ ክፍል ተማሪ የለም። «ሁሉም ክፍሎች» ይሞክሩ ወይም ተማሪዎችን በመጀመሪያ ይመዝግቡ።",
@@ -580,6 +630,18 @@ export const platformInviteAcceptUiAm = {
   visualBody: "አንድ ጊዜ የይለፍ ቃል ያስቀምጡ፣ ከዚያ ወደ መድረክ ኮንሶል ይግቡ።",
 };
 
+export const scanCameraUiEn = {
+  zoom: "Zoom",
+  flash: "Flash",
+  flashOn: "Flash on",
+};
+
+export const scanCameraUiAm = {
+  zoom: "አጉላ",
+  flash: "መብራት",
+  flashOn: "መብራት በርቷል",
+};
+
 export const idCardPrintChromeUiEn = {
   missingStudent: "Missing student.",
   loadFailed: "Could not load card",
@@ -590,13 +652,17 @@ export const idCardPrintChromeUiEn = {
   duplexLong:
     "Use double-sided · Flip on long edge · Page 1 front, page 2 back",
   frontOnlyHint: 'Front only — check “Print back” in the app for both sides',
-  trimSize: "Trim along the dashed line · Standard card 85.6 × 54 mm (CR80)",
+  trimSize:
+    "Each card prints inside the page so the edges are not cut. Flip double-sided on the long edge.",
   generated: "Generated {date}",
   front: "Front",
   backLong: "Back — flip on long edge",
   footer: "{school} · Card {code} · Property of the school",
   printNow: "Print ID",
   printAgain: "Print again",
+  downloadPng: "Download PNGs",
+  savingPng: "Saving PNG…",
+  pngFailed: "Could not save the PNG",
   done: "Done",
   previewHint: "Preview below · Enable background graphics when printing",
   missingStaff: "Missing staff member.",
@@ -623,7 +689,7 @@ export const idCardPrintChromeUiEn = {
   batchRows: "batch {current} / {total} (rows {start}–{end})",
   checklistFullCard:
     "Full card — same layout as on screen (Sex, Address, all fields)",
-  checklistMini: "{count} mini cards per sheet · {sides}",
+  checklistMini: "{count} full-size cards on each sheet · {sides}",
   frontBackGroup: "front + back per group",
   frontsOnly: "fronts only",
   printBackgroundsLine:
@@ -657,13 +723,16 @@ export const idCardPrintChromeUiAm = {
   duplexLong:
     "ባለቤት አትም · በረዥም ጠርዝ ገልብጥ · ገጽ 1 ፊት፣ ገጽ 2 ጀርባ",
   frontOnlyHint: "ፊት ብቻ — ሁለቱን ጎን ለ«Print back» በመተግበሪያ ያረጋግጡ",
-  trimSize: "በአቅራቢ መስመር ይቁረጡ · መደበኛ ካርድ 85.6 × 54 ሚሜ (CR80)",
+  trimSize: "ካርዱ በገጹ ውስጥ ይታተማል፣ ጫፉ አይቆረጥም። ባለሁለት ጎን በረጅሙ ጠርዝ ይገለብጡ።",
   generated: "ተፈጥሯል {date}",
   front: "ፊት",
   backLong: "ጀርባ — በረዥም ጠርዝ ገልብጥ",
   footer: "{school} · ካርድ {code} · የትምህርት ቤቱ ንብረት",
   printNow: "መታወቂያ አትም",
   printAgain: "እንደገና አትም",
+  downloadPng: "PNG አውርድ",
+  savingPng: "PNG በመቀመጥ ላይ…",
+  pngFailed: "PNG መቀመጥ አልተቻለም",
   done: "ተጠናቋል",
   previewHint: "ቅድመ እይታ ከታች · ሲያትሙ Background graphics ያንቁ",
   missingStaff: "ሰራተኛ የለም።",
@@ -690,7 +759,7 @@ export const idCardPrintChromeUiAm = {
   batchRows: "ቡድን {current} / {total} (ስም {start}–{end})",
   checklistFullCard:
     "ሙሉ ካርድ — እንደ በማያ ገጽ (ጾታ፣ አድራሻ፣ ሁሉም መስኮች)",
-  checklistMini: "በውሰጥ {count} ትናንሽ ካርዶች · {sides}",
+  checklistMini: "በእያንዳንዱ ወረቀት {count} ሙሉ ካርዶች · {sides}",
   frontBackGroup: "በቡድን ፊት + ጀርባ",
   frontsOnly: "ፊት ብቻ",
   printBackgroundsLine:
@@ -755,7 +824,7 @@ export const subjectAssignUiEn = {
   emptyClassAdd:
     "No subjects linked to this class yet. Add one below.",
   emptyCatalog:
-    "All catalog subjects are already linked or the catalog is empty.",
+    "Every listed subject is already on this class. Type a new subject name below to add another.",
   colSubject: "Subject",
   colTeacher: "Teacher",
   colPeriods: "Periods",
@@ -768,6 +837,10 @@ export const subjectAssignUiEn = {
   confirmRemove: "Remove subject",
   cancelKeep: "Keep subject",
   addSubject: "Add subject",
+  newSubject: "Or a new subject",
+  newSubjectPh: "Subject name",
+  subjectNameRequired: "Pick a subject or type a new name.",
+  alreadyOnClass: "That subject is already on this class.",
   pickSubject: "Pick subject",
   addToClass: "Add to class",
   noticeEmpty:
@@ -830,7 +903,7 @@ export const subjectAssignUiAm = {
   selectSectionView: "ለመመልከት እና ለመመድብ ክፍል ክፍፍል ይምረጡ።",
   emptyClassAdd: "ለዚህ ክፍል እስካሁን ትምህርት አልተያዘም። ከታች ይጨምሩ።",
   emptyCatalog:
-    "ሁሉም የዝርዝር ትምህርቶች ተያይዘዋል ወይም ዝርዝሩ ባዶ ነው።",
+    "የተዘረዘሩት ትምህርቶች ሁሉ በዚህ ክፍል ላይ አሉ። ሌላ ለመጨመር ከታች አዲስ ስም ይጻፉ።",
   colSubject: "ትምህርት",
   colTeacher: "መምህር",
   colPeriods: "ክፍለ ጊዜዎች",
@@ -843,6 +916,10 @@ export const subjectAssignUiAm = {
   confirmRemove: "ትምህርት አስወግድ",
   cancelKeep: "ትምህርት ቆይ",
   addSubject: "ትምህርት ጨምር",
+  newSubject: "ወይም አዲስ ትምህርት",
+  newSubjectPh: "የትምህርት ስም",
+  subjectNameRequired: "ትምህርት ይምረጡ ወይም አዲስ ስም ይጻፉ።",
+  alreadyOnClass: "ይህ ትምህርት በዚህ ክፍል ላይ አለ።",
   pickSubject: "ትምህርት ይምረጡ",
   addToClass: "ወደ ክፍል ጨምር",
   noticeEmpty:

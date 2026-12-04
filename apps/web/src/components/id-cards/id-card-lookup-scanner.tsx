@@ -9,11 +9,13 @@ import { DashIcon } from "@/components/dashboard/dash-icons";
 import {
   createIdCardScanner,
   ID_CARD_CAMERA_CONFIG,
+  setScanCameraTorch,
 } from "@/lib/id-card-scanner";
 import {
   lookupIdCard,
   type IdCardLookupResult,
 } from "@/lib/id-cards";
+import { ScanCameraTools } from "@/components/id-cards/scan-camera-tools";
 
 const SCANNER_ID = "id-card-lookup-reader";
 
@@ -118,6 +120,7 @@ export function IdCardLookupScanner({ workspace }: Props) {
   async function stopCamera() {
     if (!scannerRef.current) return;
     try {
+      await setScanCameraTorch(SCANNER_ID, false).catch(() => undefined);
       await scannerRef.current.stop();
       await scannerRef.current.clear();
     } catch {
@@ -222,6 +225,7 @@ export function IdCardLookupScanner({ workspace }: Props) {
               <span className="id-lookup__corner id-lookup__corner--br" />
               {cameraOn ? <span className="id-lookup__beam" /> : null}
             </div>
+            <ScanCameraTools elementId={SCANNER_ID} active={cameraOn} />
             {!cameraOn ? (
               <div className="id-lookup__idle">
                 <div className="id-lookup__idle-icon">

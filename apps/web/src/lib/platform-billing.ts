@@ -15,6 +15,19 @@ export type BillingSummary = {
     outstandingUsd: number;
     outstandingEtb: number;
   };
+  monthly?: {
+    month: string;
+    invoicedUsd: number;
+    paidUsd: number;
+    invoicedEtb: number;
+    paidEtb: number;
+  }[];
+  mrrByPlan?: {
+    plan: string;
+    schools: number;
+    mrrUsd: number;
+    mrrEtb: number;
+  }[];
 };
 
 export type InvoiceStatus = "DRAFT" | "SENT" | "PAID" | "OVERDUE" | "VOID";

@@ -6,6 +6,7 @@ import {
   IsOptional,
   IsString,
   MinLength,
+  ValidateIf,
 } from 'class-validator';
 import { TeacherAssignmentDto } from './teacher-assignment.dto';
 
@@ -21,8 +22,19 @@ export class UpdateTeacherDto {
   lastName?: string;
 
   @IsOptional()
+  @ValidateIf((_, value) => typeof value === 'string' && value.trim() !== '')
   @IsEmail()
   email?: string;
+
+  @IsOptional()
+  @IsString()
+  @MinLength(3)
+  username?: string;
+
+  @IsOptional()
+  @IsString()
+  @MinLength(1)
+  staffId?: string;
 
   @IsOptional()
   @IsString()

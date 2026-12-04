@@ -6,7 +6,8 @@ import { TeacherIdCardView } from "@/components/teacher/teacher-id-card";
 import { AUTH_TOKEN_KEY } from "@/lib/auth";
 import { getMyTeacherIdCard, listTeacherIdCards, type TeacherIdCard } from "@/lib/teacher-cards";
 import { BRAND_NAME } from "@/lib/brand";
-import { prepareAndPrint, stripPreloaderFromDom } from "@/lib/id-card-print";
+import { downloadIdCardsPng } from "@/lib/id-card-png";
+import { leavePrintPreview, prepareAndPrint, stripPreloaderFromDom } from "@/lib/id-card-print";
 import { useLocale } from "@/components/i18n/locale-provider";
 
 function PrintTeacherIdCardInner() {
@@ -22,6 +23,8 @@ function PrintTeacherIdCardInner() {
   const [error, setError] = useState("");
   const [ready, setReady] = useState(false);
   const [printing, setPrinting] = useState(false);
+  const [savingPng, setSavingPng] = useState(false);
+  const [pngError, setPngError] = useState("");
 
   useEffect(() => {
     stripPreloaderFromDom();
@@ -81,7 +84,11 @@ function PrintTeacherIdCardInner() {
     return (
       <div className="sid-print-page sid-print-page--error">
         <p>{error}</p>
-        <button type="button" className="sid-print-toolbar__btn" onClick={() => router.back()}>
+        <button
+          type="button"
+          className="sid-print-toolbar__btn"
+          onClick={() => leavePrintPreview("teacher")}
+        >
           {t("common.close")}
         </button>
       </div>
@@ -114,9 +121,25 @@ function PrintTeacherIdCardInner() {
           <button
             type="button"
             className="sid-print-toolbar__btn sid-print-toolbar__btn--ghost"
-            onClick={() => router.back()}
+            onClick={() => leavePrintPreview("teacher")}
           >
             {t("idCardPrintChromeUi.done")}
+          </button>
+          <button
+            type="button"
+            className="sid-print-toolbar__btn sid-print-toolbar__btn--ghost"
+            disabled={savingPng}
+            onClick={() => {
+              const root = pageRef.current;
+              if (!root) return;
+              setSavingPng(true);
+              setPngError("");
+              void downloadIdCardsPng(root, card.name)
+                .catch(() => setPngError(t("idCardPrintChromeUi.pngFailed")))
+                .finally(() => setSavingPng(false));
+            }}
+          >
+            {savingPng ? t("idCardPrintChromeUi.savingPng") : t("idCardPrintChromeUi.downloadPng")}
           </button>
           <button
             type="button"
@@ -127,6 +150,7 @@ function PrintTeacherIdCardInner() {
             {printing ? t("idCardPrintChromeUi.preparingStaff") : t("idCardPrintChromeUi.printAgain")}
           </button>
         </div>
+        {pngError ? <p className="tid-alert tid-alert--error">{pngError}</p> : null}
       </div>
 
       <header className="sid-print-meta sid-print-meta--page">

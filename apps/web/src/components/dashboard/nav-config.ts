@@ -34,6 +34,13 @@ export const DASHBOARD_NAV: NavItem[] = [
     roles: ["admin", "staff"],
   },
   {
+    href: "/admin/academics",
+    label: "Academics",
+    icon: "calendar",
+    roles: ["admin", "staff"],
+    permission: Permission.RESULTS_READ,
+  },
+  {
     href: "/admin/admissions",
     label: "Admissions",
     icon: "students",
@@ -53,13 +60,6 @@ export const DASHBOARD_NAV: NavItem[] = [
     icon: "profile",
     roles: ["admin", "staff"],
     permission: Permission.STUDENTS_READ,
-  },
-  {
-    href: "/admin/academics",
-    label: "Academics",
-    icon: "calendar",
-    roles: ["admin", "staff"],
-    permission: Permission.RESULTS_READ,
   },
   {
     href: "/admin/teachers",

@@ -17,6 +17,7 @@ export type TeacherPhotoReviewStatus = "NONE" | "PENDING" | "REJECTED";
 export type TeacherRecord = {
   userId: string;
   teacherId: string | null;
+  username?: string | null;
   email: string;
   phone: string | null;
   name: string;
@@ -259,13 +260,16 @@ export type TeacherPersonalPayload = {
 };
 
 export async function createTeacher(body: {
-  email: string;
+  email?: string;
+  username?: string;
+  staffId?: string;
   firstName: string;
   lastName: string;
   password?: string;
   roleTemplateSlug: string;
   homeroomGradeId?: string;
   homeroomSectionId?: string;
+  fayedaVerificationToken?: string;
 } & TeacherPersonalPayload) {
   return apiPost<TeacherRecord>("/schools/teachers", body);
 }
@@ -276,6 +280,8 @@ export async function updateTeacher(
     firstName?: string;
     lastName?: string;
     email?: string;
+    username?: string;
+    staffId?: string;
     password?: string;
     roleTemplateSlug?: string;
     homeroomGradeId?: string | null;

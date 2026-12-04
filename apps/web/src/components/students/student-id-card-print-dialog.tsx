@@ -8,8 +8,6 @@ import {
   BULK_PRINT_WARN_ALL,
   openBulkIdCardPrint,
   printStudentIdCard,
-  type BulkPrintLayout,
-  type IdCardPrintStyle,
 } from "@/lib/student-card-print";
 import { countStudentIdCards, listStudentIdCards } from "@/lib/student-cards";
 
@@ -31,9 +29,7 @@ export function StudentIdCardPrintDialog({
   const { t } = useLocale();
   const [gradeId, setGradeId] = useState(initialGradeId);
   const [sectionId, setSectionId] = useState(initialSectionId);
-  const [style, setStyle] = useState<IdCardPrintStyle>("full");
   const [duplex, setDuplex] = useState(true);
-  const [perPage, setPerPage] = useState<BulkPrintLayout>("6");
   const [count, setCount] = useState<number | null>(null);
   const [countLoading, setCountLoading] = useState(open);
 
@@ -64,7 +60,6 @@ export function StudentIdCardPrintDialog({
     })
       .then((r) => {
         setCount(r.count);
-        setStyle(r.count > 60 ? "sheet" : "full");
       })
       .catch(() => setCount(null))
       .finally(() => setCountLoading(false));
@@ -99,8 +94,8 @@ export function StudentIdCardPrintDialog({
       gradeId: gradeId || undefined,
       sectionId: sectionId || undefined,
       duplex,
-      style,
-      perPage,
+      style: "sheet",
+      perPage: "8",
       all,
       batchSize: BULK_PRINT_BATCH_SIZE,
       batch: 0,
@@ -162,29 +157,9 @@ export function StudentIdCardPrintDialog({
                 </select>
               </div>
             ) : null}
-            <div className="att-field">
-              <span>{t("studentIdCardPrintUi.printStyle")}</span>
-              <select
-                value={style}
-                onChange={(e) => setStyle(e.target.value as IdCardPrintStyle)}
-              >
-                <option value="full">{t("studentIdCardPrintUi.styleFull")}</option>
-                <option value="sheet">{t("studentIdCardPrintUi.styleSheet")}</option>
-              </select>
-            </div>
-            {style === "sheet" ? (
-              <div className="att-field">
-                <span>{t("studentIdCardPrintUi.cardsPerPage")}</span>
-                <select
-                  value={perPage}
-                  onChange={(e) => setPerPage(e.target.value as BulkPrintLayout)}
-                >
-                  <option value="6">{t("studentIdCardPrintUi.perPage6")}</option>
-                  <option value="8">{t("studentIdCardPrintUi.perPage8")}</option>
-                </select>
-              </div>
-            ) : null}
           </div>
+
+          <p className="sid-print-dialog__note">{t("studentIdCardPrintUi.sheetNote")}</p>
 
           <label className="sid-modal__toggle sid-print-dialog__toggle">
             <input type="checkbox" checked={duplex} onChange={(e) => setDuplex(e.target.checked)} />

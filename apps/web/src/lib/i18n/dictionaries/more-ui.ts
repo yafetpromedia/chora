@@ -902,6 +902,13 @@ export const admissionsEn = {
   colStream: "Stream",
   emptyDash: "—",
   confirmRemoveApplicant: "Remove this applicant?",
+  assignSection: "Assign section",
+  assignTitle: "Edit applicant",
+  assignLead: "Update the name, parents, phone, scores, and the section.",
+  assignGrade: "Grade",
+  assignSectionField: "Section",
+  noSections: "This grade has no sections yet.",
+  assigned: "Section assigned",
 };
 
 export const admissionsAm = {
@@ -1018,6 +1025,13 @@ export const admissionsAm = {
   colStream: "ዥረት",
   emptyDash: "—",
   confirmRemoveApplicant: "ይህን አመልካች ይሰርዙ?",
+  assignSection: "ክፍለ ክፍል መድብ",
+  assignTitle: "አመልካች አርትዕ",
+  assignLead: "ስም፣ ወላጆች፣ ስልክ፣ ውጤት እና ክፍለ ክፍል ያዘምኑ።",
+  assignGrade: "ክፍል",
+  assignSectionField: "ክፍለ ክፍል",
+  noSections: "ይህ ክፍል ክፍለ ክፍል የለውም።",
+  assigned: "ክፍለ ክፍል ተመድቧል",
 };
 
 /** Merged into `landing` in en/am dictionaries. */
@@ -1566,6 +1580,9 @@ export const idCardPortalEn = {
   showBack: "Show back of card",
   fullView: "Full view",
   openPrintView: "Open print view",
+  downloadPng: "Download PNGs",
+  savingPng: "Saving PNG…",
+  pngFailed: "Could not save the PNG",
   yourCampusId: "Your campus ID",
   yourStaffId: "Your staff ID",
   campusIdSub:
@@ -1613,6 +1630,9 @@ export const idCardPortalAm = {
   showBack: "የካርድ ጀርባ አሳይ",
   fullView: "ሙሉ እይታ",
   openPrintView: "የአትም እይታ ክፈት",
+  downloadPng: "PNG አውርድ",
+  savingPng: "PNG በመቀመጥ ላይ…",
+  pngFailed: "PNG መቀመጥ አልተቻለም",
   yourCampusId: "የግቢ መታወቂያዎ",
   yourStaffId: "የሰራተኛ መታወቂያዎ",
   campusIdSub:

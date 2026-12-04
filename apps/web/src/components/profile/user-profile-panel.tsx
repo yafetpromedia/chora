@@ -1,6 +1,6 @@
 "use client";
 
-import { FormEvent, useEffect, useState } from "react";
+import { FormEvent, useEffect, useRef, useState } from "react";
 import { DashIcon } from "@/components/dashboard/dash-icons";
 import { useLocale } from "@/components/i18n/locale-provider";
 import { ROLE_TEMPLATE_LABELS } from "@/lib/permissions";
@@ -10,6 +10,8 @@ import {
   updateMyProfile,
   type UserProfile,
 } from "@/lib/profile";
+import { SignedInDevices } from "@/components/profile/signed-in-devices";
+import { fileToPhotoDataUrl } from "@/lib/student-photo";
 import { AppToast } from "@/components/ui/app-toast";
 
 function dateLocaleTag(locale: AppLocale) {
@@ -61,6 +63,8 @@ export function UserProfilePanel() {
   const [newPassword, setNewPassword] = useState("");
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [photoBusy, setPhotoBusy] = useState(false);
+  const photoInputRef = useRef<HTMLInputElement>(null);
   const [error, setError] = useState("");
   const [toast, setToast] = useState<string | null>(null);
 
@@ -84,8 +88,24 @@ export function UserProfilePanel() {
     })();
   }, [t]);
 
-  async function onSubmit(e: FormEvent) {
+  async function onSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
+    const form = e.currentTarget;
+    const password = newPassword.trim();
+    if (password && password.length < 8) {
+      setToast(null);
+      setError(t("profile.passwordTooShort"));
+      return;
+    }
+    if (!form.checkValidity()) {
+      const field = form.querySelector<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>(
+        ":invalid",
+      );
+      field?.focus();
+      setToast(null);
+      setError(field?.validationMessage || t("profile.unavailable"));
+      return;
+    }
     setSaving(true);
     setError("");
     setToast(null);
@@ -110,6 +130,32 @@ export function UserProfilePanel() {
       setError(err instanceof Error ? err.message : t("profile.unavailable"));
     } finally {
       setSaving(false);
+    }
+  }
+
+  async function savePhoto(photoUrl: string) {
+    setPhotoBusy(true);
+    setError("");
+    try {
+      const updated = await updateMyProfile({ photoUrl });
+      setProfile(updated);
+      setToast(photoUrl ? t("profile.photoSaved") : t("profile.photoRemoved"));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : t("profile.unavailable"));
+    } finally {
+      setPhotoBusy(false);
+      if (photoInputRef.current) photoInputRef.current.value = "";
+    }
+  }
+
+  async function onPhotoFile(file: File | undefined) {
+    if (!file) return;
+    try {
+      const dataUrl = await fileToPhotoDataUrl(file);
+      await savePhoto(dataUrl);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : t("profile.unavailable"));
+      setPhotoBusy(false);
     }
   }
 
@@ -147,9 +193,13 @@ export function UserProfilePanel() {
 
   const { user, school, student, teacher, children } = profile;
   const displayName = [user.firstName, user.lastName].filter(Boolean).join(" ");
+  const roleText = roleLabel(user.role, t);
   const templateLabel =
     user.roleTemplateName ??
     (user.roleTemplateSlug ? ROLE_TEMPLATE_LABELS[user.roleTemplateSlug] : null);
+  const showTemplate =
+    !!templateLabel &&
+    templateLabel.trim().toLowerCase() !== roleText.trim().toLowerCase();
   const homeroomLabel = teacher?.homeroomGrade
     ? `${teacher.homeroomGrade}${teacher.homeroomSection ? ` · ${teacher.homeroomSection}` : ""}`
     : null;
@@ -161,48 +211,67 @@ export function UserProfilePanel() {
 
       <header className="profile-hero">
         <div className="profile-hero__identity">
-          <span className="profile-hero__avatar" aria-hidden>
-            {initials(displayName)}
-          </span>
+          <div className="profile-hero__photo">
+            <button
+              type="button"
+              className="profile-hero__avatar"
+              onClick={() => photoInputRef.current?.click()}
+              disabled={photoBusy}
+              aria-label={user.photoUrl ? t("profile.changePhoto") : t("profile.addPhoto")}
+            >
+              {user.photoUrl ? (
+                // eslint-disable-next-line @next/next/no-img-element
+                <img src={user.photoUrl} alt="" />
+              ) : (
+                initials(displayName)
+              )}
+            </button>
+            <button
+              type="button"
+              className="profile-hero__photo-link"
+              onClick={() => photoInputRef.current?.click()}
+              disabled={photoBusy}
+            >
+              <DashIcon name="camera" className="dash-icon dash-icon--sm" />
+              {photoBusy
+                ? t("common.saving")
+                : user.photoUrl
+                  ? t("profile.changePhoto")
+                  : t("profile.addPhoto")}
+            </button>
+            {user.photoUrl ? (
+              <button
+                type="button"
+                className="profile-hero__photo-link"
+                onClick={() => void savePhoto("")}
+                disabled={photoBusy}
+              >
+                {t("profile.removePhoto")}
+              </button>
+            ) : null}
+            <input
+              ref={photoInputRef}
+              type="file"
+              accept="image/jpeg,image/png,image/webp"
+              className="sr-only"
+              onChange={(e) => void onPhotoFile(e.target.files?.[0])}
+            />
+          </div>
           <div className="profile-hero__main">
             <p className="profile-hero__eyebrow">{t("profile.yourAccount")}</p>
             <h2 className="profile-hero__name">{displayName}</h2>
             <p className="profile-hero__email">
-              @{user.username}
-              <span className="profile-hero__email-sep"> · </span>
               {user.email}
+              <span className="profile-hero__email-sep"> · </span>
+              {school.name}
             </p>
-            <div className="profile-hero__chips">
-              <span className="profile-chip">{roleLabel(user.role, t)}</span>
-              {templateLabel ? (
-                <span className="profile-chip profile-chip--muted">
-                  {templateLabel}
-                </span>
-              ) : null}
-              <span className="profile-chip profile-chip--muted">
-                {school.name}
-              </span>
-            </div>
           </div>
         </div>
-        <div className="profile-hero__stats">
-          <button
-            type="button"
-            className="profile-stat profile-stat--action"
-            onClick={() => void copyJoinCode()}
-            title={t("common.copy")}
-          >
-            <strong>{school.joinCode}</strong>
-            <span>{t("profile.joinCodeTap")}</span>
-          </button>
-          <div className="profile-stat">
-            <strong>{formatDate(user.createdAt, dateLocale)}</strong>
-            <span>{t("profile.memberSince")}</span>
-          </div>
-          <div className="profile-stat">
-            <strong>{user.phone?.trim() || "—"}</strong>
-            <span>{t("profile.phone")}</span>
-          </div>
+        <div className="profile-hero__role">
+          <span className="profile-chip">{roleText}</span>
+          {showTemplate ? (
+            <span className="profile-chip profile-chip--muted">{templateLabel}</span>
+          ) : null}
         </div>
       </header>
 
@@ -224,6 +293,10 @@ export function UserProfilePanel() {
                 <dd>{school.name}</dd>
               </div>
               <div>
+                <dt>{t("profile.role")}</dt>
+                <dd>{showTemplate ? `${roleText} · ${templateLabel}` : roleText}</dd>
+              </div>
+              <div>
                 <dt>{t("profile.usernameValue")}</dt>
                 <dd>
                   <code>{user.username}</code>
@@ -236,8 +309,19 @@ export function UserProfilePanel() {
               <div>
                 <dt>{t("profile.joinCode")}</dt>
                 <dd>
-                  <code>{school.joinCode}</code>
+                  <button
+                    type="button"
+                    className="profile-copy"
+                    onClick={() => void copyJoinCode()}
+                    title={t("common.copy")}
+                  >
+                    <code>{school.joinCode}</code>
+                  </button>
                 </dd>
+              </div>
+              <div>
+                <dt>{t("profile.phone")}</dt>
+                <dd>{user.phone?.trim() || "—"}</dd>
               </div>
               <div>
                 <dt>{t("profile.memberSince")}</dt>
@@ -425,11 +509,15 @@ export function UserProfilePanel() {
                   type="password"
                   value={newPassword}
                   onChange={(e) => setNewPassword(e.target.value)}
-                  minLength={8}
                   placeholder={t("profile.keepPassword")}
                   autoComplete="new-password"
                 />
               </label>
+              {error ? (
+                <p className="profile-form__error" role="alert">
+                  {error}
+                </p>
+              ) : null}
               <div className="profile-form__actions">
                 <button type="submit" className="profile-btn" disabled={saving}>
                   {saving ? t("common.saving") : t("profile.saveChanges")}
@@ -437,6 +525,10 @@ export function UserProfilePanel() {
               </div>
             </form>
           </section>
+          <SignedInDevices
+            locale={locale}
+            onToast={(message) => setToast(message)}
+          />
         </main>
       </div>
     </div>

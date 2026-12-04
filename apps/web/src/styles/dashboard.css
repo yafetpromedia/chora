@@ -2699,6 +2699,27 @@
   font-weight: 700;
 }
 
+.promo-place__tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.6rem;
+  margin: 0.75rem 0 1rem;
+}
+
+.promo-place__grade {
+  margin-top: 1.25rem;
+}
+
+.promo-place__grade-title {
+  margin: 0 0 0.5rem;
+  font-size: 1rem;
+}
+
+.promo-place__picked td {
+  background: rgba(15, 118, 110, 0.08);
+}
+
 .att-admin-section {
   margin-top: 1.5rem;
   padding-top: 1.25rem;

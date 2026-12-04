@@ -371,6 +371,7 @@ export class ExamSchedulesService {
       schoolId,
       sourceGradeIds,
       rooms,
+      dto.distribution ?? 'mix',
     );
 
     return this.prisma.$transaction(async (tx) => {
@@ -420,6 +421,7 @@ export class ExamSchedulesService {
       schoolId,
       sourceGradeIds,
       rooms,
+      dto.distribution ?? 'mix',
     );
 
     return this.prisma.$transaction(async (tx) => {
@@ -511,6 +513,7 @@ export class ExamSchedulesService {
     schoolId: string,
     sourceGradeIds: string[],
     rooms: Array<{ name: string; roomRef: string | null; capacity: number }>,
+    distribution: 'mix' | 'name' | 'section' | 'results' | 'random',
   ) {
     const students = await this.prisma.studentProfile.findMany({
       where: {
@@ -521,7 +524,7 @@ export class ExamSchedulesService {
       select: {
         id: true,
         middleName: true,
-        grade: { select: { name: true } },
+        grade: { select: { name: true, sortOrder: true } },
         section: { select: { name: true } },
         gradeId: true,
         sectionId: true,
@@ -548,7 +551,36 @@ export class ExamSchedulesService {
       gradeLabel: string;
       sectionLabel: string | null;
       groupKey: string;
+      gradeSort: number;
+      score: number | null;
     };
+
+    const averages = new Map<string, number>();
+    if (distribution === 'results') {
+      const scores = await this.prisma.studentAssessmentScore.findMany({
+        where: {
+          studentProfileId: { in: students.map((s) => s.id) },
+          assessment: { schoolId },
+        },
+        select: {
+          studentProfileId: true,
+          score: true,
+          assessment: { select: { maxScore: true } },
+        },
+      });
+      const totals = new Map<string, { sum: number; count: number }>();
+      for (const row of scores) {
+        const max = row.assessment.maxScore;
+        if (!max || max <= 0) continue;
+        const entry = totals.get(row.studentProfileId) ?? { sum: 0, count: 0 };
+        entry.sum += (row.score / max) * 100;
+        entry.count += 1;
+        totals.set(row.studentProfileId, entry);
+      }
+      for (const [id, entry] of totals) {
+        if (entry.count > 0) averages.set(id, entry.sum / entry.count);
+      }
+    }
 
     const pool: SeatStudent[] = students.map((s) => {
       const studentName = [s.user.firstName, s.middleName, s.user.lastName]
@@ -563,39 +595,110 @@ export class ExamSchedulesService {
         gradeLabel: s.grade.name,
         sectionLabel: s.section?.name ?? null,
         groupKey: `${s.gradeId}|${s.sectionId ?? 'none'}`,
+        gradeSort: s.grade.sortOrder,
+        score: averages.get(s.id) ?? null,
       };
     });
 
-    const groups = new Map<string, SeatStudent[]>();
-    for (const s of pool) {
-      const list = groups.get(s.groupKey) ?? [];
-      list.push(s);
-      groups.set(s.groupKey, list);
-    }
-    for (const list of groups.values()) {
-      list.sort((a, b) => a.studentName.localeCompare(b.studentName));
+    const byName = (a: SeatStudent, b: SeatStudent) =>
+      a.studentName.localeCompare(b.studentName);
+    const buckets = rooms.map(() => [] as SeatStudent[]);
+    const keepOrder =
+      distribution === 'results' || distribution === 'section';
+
+    if (distribution === 'name') {
+      this.packRooms(
+        [...pool].sort(byName),
+        rooms,
+        buckets,
+      );
+    } else if (distribution === 'section') {
+      const ordered = [...pool].sort(
+        (a, b) =>
+          a.gradeSort - b.gradeSort ||
+          a.gradeLabel.localeCompare(b.gradeLabel) ||
+          (a.sectionLabel ?? '').localeCompare(b.sectionLabel ?? '') ||
+          byName(a, b),
+      );
+      this.packRooms(ordered, rooms, buckets);
+    } else if (distribution === 'results') {
+      const ordered = [...pool].sort((a, b) => {
+        if (a.score == null && b.score == null) return byName(a, b);
+        if (a.score == null) return 1;
+        if (b.score == null) return -1;
+        return b.score - a.score || byName(a, b);
+      });
+      this.spreadQueues([ordered], rooms, buckets);
+    } else if (distribution === 'random') {
+      this.spreadQueues([this.shuffle(pool)], rooms, buckets);
+    } else {
+      const groups = new Map<string, SeatStudent[]>();
+      for (const student of pool) {
+        const list = groups.get(student.groupKey) ?? [];
+        list.push(student);
+        groups.set(student.groupKey, list);
+      }
+      for (const list of groups.values()) list.sort(byName);
+      this.spreadQueues([...groups.values()], rooms, buckets);
     }
 
-    const groupQueues = [...groups.values()];
-    const roomBuckets: SeatStudent[][] = rooms.map(() => []);
-    const roomFill = rooms.map(() => 0);
+    return buckets.map((bucket) => {
+      const rows = keepOrder ? bucket : [...bucket].sort(byName);
+      return rows.map((s, i) => ({
+        studentProfileId: s.studentProfileId,
+        studentName: s.studentName,
+        gradeLabel: s.gradeLabel,
+        sectionLabel: s.sectionLabel,
+        seatNo: i + 1,
+      }));
+    });
+  }
+
+  private packRooms<T>(
+    ordered: T[],
+    rooms: Array<{ capacity: number }>,
+    buckets: T[][],
+  ) {
+    let roomIndex = 0;
+    for (const student of ordered) {
+      while (
+        roomIndex < rooms.length &&
+        buckets[roomIndex].length >= rooms[roomIndex].capacity
+      ) {
+        roomIndex += 1;
+      }
+      if (roomIndex >= rooms.length) {
+        throw new BadRequestException(
+          'Could not place all students — increase capacity or add rooms',
+        );
+      }
+      buckets[roomIndex].push(student);
+    }
+  }
+
+  private spreadQueues<T>(
+    queues: T[][],
+    rooms: Array<{ capacity: number }>,
+    buckets: T[][],
+  ) {
+    const roomFill = rooms.map((_, index) => buckets[index].length);
     let roomCursor = 0;
-    let remaining = pool.length;
+    let remaining = queues.reduce((sum, queue) => sum + queue.length, 0);
+    const pending = queues.map((queue) => [...queue]);
 
     while (remaining > 0) {
       let placed = false;
-      for (let g = 0; g < groupQueues.length; g++) {
-        const queue = groupQueues[g];
+      for (const queue of pending) {
         if (queue.length === 0) continue;
-
         let attempts = 0;
         while (attempts < rooms.length) {
           const idx = roomCursor % rooms.length;
           roomCursor += 1;
           attempts += 1;
           if (roomFill[idx] >= rooms[idx].capacity) continue;
-          const student = queue.shift()!;
-          roomBuckets[idx].push(student);
+          const student = queue.shift();
+          if (!student) break;
+          buckets[idx].push(student);
           roomFill[idx] += 1;
           remaining -= 1;
           placed = true;
@@ -609,19 +712,17 @@ export class ExamSchedulesService {
         );
       }
     }
+  }
 
-    return roomBuckets.map((bucket) => {
-      const sorted = [...bucket].sort((a, b) =>
-        a.studentName.localeCompare(b.studentName),
-      );
-      return sorted.map((s, i) => ({
-        studentProfileId: s.studentProfileId,
-        studentName: s.studentName,
-        gradeLabel: s.gradeLabel,
-        sectionLabel: s.sectionLabel,
-        seatNo: i + 1,
-      }));
-    });
+  private shuffle<T>(items: T[]) {
+    const copy = [...items];
+    for (let i = copy.length - 1; i > 0; i -= 1) {
+      const j = Math.floor(Math.random() * (i + 1));
+      const current = copy[i];
+      copy[i] = copy[j];
+      copy[j] = current;
+    }
+    return copy;
   }
 
   private async persistAssignments(

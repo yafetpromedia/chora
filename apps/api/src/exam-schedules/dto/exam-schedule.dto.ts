@@ -138,6 +138,10 @@ export class CreateExamSeatingPlanDto {
   @IsString({ each: true })
   sourceGradeIds!: string[];
 
+  @IsOptional()
+  @IsIn(['mix', 'name', 'section', 'results', 'random'])
+  distribution?: 'mix' | 'name' | 'section' | 'results' | 'random';
+
   @IsArray()
   @ValidateNested({ each: true })
   @Type(() => ExamSeatingRoomInputDto)
@@ -156,6 +160,10 @@ export class UpdateExamSeatingPlanDto {
   @IsArray()
   @IsString({ each: true })
   sourceGradeIds!: string[];
+
+  @IsOptional()
+  @IsIn(['mix', 'name', 'section', 'results', 'random'])
+  distribution?: 'mix' | 'name' | 'section' | 'results' | 'random';
 
   @IsArray()
   @ValidateNested({ each: true })

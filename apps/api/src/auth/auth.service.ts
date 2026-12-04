@@ -27,9 +27,28 @@ import { InvitesService } from '../schools/invites.service';
 import { SubscriptionsService } from '../subscriptions/subscriptions.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { EmailService } from '../email/email.service';
+import {
+  FAYEDA_SIGNUP_SCOPE,
+  FayedaService,
+} from '../fayeda/fayeda.service';
 import { PlatformSettingsService } from '../platform/platform-settings.service';
 import { normalizeUsername } from '../users/username.util';
-import { UserRole as PrismaUserRole } from '@prisma/client';
+import { Prisma, UserRole as PrismaUserRole } from '@prisma/client';
+import {
+  describeDevice,
+  findRecentSession,
+  findSession,
+  hashToken,
+  insertSession,
+  listActiveSessions,
+  newSessionId,
+  revokeOtherSessions,
+  revokeSession,
+  rotateSession,
+  sessionIsActive,
+  touchSession,
+  type SessionClient,
+} from './auth-session.store';
 
 @Injectable()
 export class AuthService {
@@ -43,6 +62,7 @@ export class AuthService {
     private readonly permissionsService: PermissionsService,
     private readonly prisma: PrismaService,
     private readonly platformSettings: PlatformSettingsService,
+    private readonly fayeda: FayedaService,
     @Optional() private readonly email?: EmailService,
   ) {}
 
@@ -89,6 +109,7 @@ export class AuthService {
     }
 
     const resolved = await this.permissionsService.resolveForUser(user.id);
+    const photoUrl = await this.readPhotoUrl(user.id);
 
     return {
       user: {
@@ -98,6 +119,7 @@ export class AuthService {
         firstName: user.firstName,
         lastName: user.lastName,
         phone: user.phone,
+        photoUrl,
         role: user.role,
         externalRef: user.externalRef,
         roleTemplateSlug: resolved.roleTemplateSlug,
@@ -129,6 +151,13 @@ export class AuthService {
     };
   }
 
+  private async readPhotoUrl(userId: string) {
+    const rows = await this.prisma.$queryRaw<Array<{ photoUrl: string | null }>>(
+      Prisma.sql`SELECT "photoUrl" FROM "User" WHERE "id" = ${userId} LIMIT 1`,
+    );
+    return rows[0]?.photoUrl ?? null;
+  }
+
   async updateProfile(actor: AuthUser, dto: UpdateProfileDto) {
     const user = await this.prisma.user.findFirst({
       where: { id: actor.id, schoolId: actor.schoolId },
@@ -145,6 +174,7 @@ export class AuthService {
       phone?: string | null;
       passwordHash?: string;
     } = {};
+    let photoUrl: string | null | undefined;
 
     if (dto.username?.trim()) {
       data.username = await this.usersService.assertUsernameAvailable(
@@ -164,11 +194,21 @@ export class AuthService {
     if (dto.phone !== undefined) {
       data.phone = dto.phone.trim() || null;
     }
+    if (dto.photoUrl !== undefined) {
+      const photo = dto.photoUrl.trim();
+      if (photo && !photo.startsWith('data:image/')) {
+        throw new BadRequestException('Photo must be an image upload');
+      }
+      if (photo.length > 3_000_000) {
+        throw new BadRequestException('Photo file is too large (max 2 MB)');
+      }
+      photoUrl = photo || null;
+    }
     if (dto.newPassword) {
       data.passwordHash = hashSync(dto.newPassword, 10);
     }
 
-    const hasUserUpdates = Object.keys(data).length > 0;
+    const hasUserUpdates = Object.keys(data).length > 0 || photoUrl !== undefined;
     const hasPrivacyUpdate =
       actor.role === 'student' && dto.parentsCanViewResults !== undefined;
 
@@ -176,11 +216,16 @@ export class AuthService {
       return this.getProfile(actor);
     }
 
-    if (hasUserUpdates) {
+    if (Object.keys(data).length > 0) {
       await this.prisma.user.update({
         where: { id: user.id },
         data,
       });
+    }
+    if (photoUrl !== undefined) {
+      await this.prisma.$executeRaw(
+        Prisma.sql`UPDATE "User" SET "photoUrl" = ${photoUrl} WHERE "id" = ${user.id}`,
+      );
     }
 
     if (dto.newPassword && user.role === 'student') {
@@ -191,6 +236,7 @@ export class AuthService {
     }
 
     if (dto.newPassword) {
+      await revokeOtherSessions(this.prisma, user.id, actor.sid);
       await this.email?.enqueueSafe({
         to: user.email,
         category: 'password_change',
@@ -237,7 +283,7 @@ export class AuthService {
     };
   }
 
-  async registerSchool(dto: RegisterSchoolDto) {
+  async registerSchool(dto: RegisterSchoolDto, client?: SessionClient) {
     const settings = await this.platformSettings.getSettings();
     if (settings.maintenanceMode) {
       throw new ForbiddenException(
@@ -250,6 +296,13 @@ export class AuthService {
         'Self-service school registration is disabled. Contact Chora support.',
       );
     }
+
+    const verified = dto.fayedaVerificationToken
+      ? this.fayeda.consumeVerificationToken(
+          FAYEDA_SIGNUP_SCOPE,
+          dto.fayedaVerificationToken,
+        )
+      : null;
 
     const school = await this.schoolsService.createSchool({
       name: dto.schoolName,
@@ -266,18 +319,22 @@ export class AuthService {
     const user = await this.usersService.createUser({
       username: dto.username,
       email: dto.email,
+      phone: verified?.phone ?? undefined,
       password: dto.password,
-      firstName: dto.adminFirstName,
-      lastName: dto.adminLastName,
+      firstName: verified?.firstName ?? dto.adminFirstName,
+      lastName: verified?.lastName ?? dto.adminLastName,
       role: 'admin',
       schoolId: school.id,
       schoolJoinCode: school.joinCode,
     });
+    if (verified) {
+      await this.fayeda.stampUser(user.id, verified);
+    }
     await this.sendAccountOpened(user, school.name, true);
 
     const payload = await this.toSchoolPayload(user);
 
-    const tokens = await this.issueSchoolTokens(payload);
+    const tokens = await this.issueSchoolTokens(payload, client);
     return {
       ...tokens,
       school: {
@@ -294,7 +351,7 @@ export class AuthService {
     };
   }
 
-  async joinInvite(dto: JoinInviteDto) {
+  async joinInvite(dto: JoinInviteDto, client?: SessionClient) {
     const { schoolId, role } = await this.invitesService.consumeInvite(
       dto.inviteToken,
     );
@@ -332,7 +389,7 @@ export class AuthService {
 
     const payload = await this.toSchoolPayload(user);
 
-    const tokens = await this.issueSchoolTokens(payload);
+    const tokens = await this.issueSchoolTokens(payload, client);
     return {
       ...tokens,
       school: {
@@ -461,7 +518,7 @@ export class AuthService {
     return student;
   }
 
-  async googleLogin(dto: GoogleAuthDto) {
+  async googleLogin(dto: GoogleAuthDto, sessionClient?: SessionClient) {
     const clientId = this.configService.get<string>('GOOGLE_CLIENT_ID');
     if (!clientId) {
       throw new BadRequestException('Google sign-in is not configured');
@@ -490,10 +547,13 @@ export class AuthService {
       );
     }
 
-    return this.issueSchoolTokens(await this.toSchoolPayload(user));
+    return this.issueSchoolTokens(
+      await this.toSchoolPayload(user),
+      sessionClient,
+    );
   }
 
-  async login(dto: LoginDto) {
+  async login(dto: LoginDto, client?: SessionClient) {
     const school = await this.schoolsService.findByJoinCode(dto.schoolCode);
 
     const user = await this.usersService.findByLoginIdentifier(
@@ -513,7 +573,7 @@ export class AuthService {
       throw new UnauthorizedException('Invalid credentials');
     }
 
-    return this.issueSchoolTokens(await this.toSchoolPayload(user));
+    return this.issueSchoolTokens(await this.toSchoolPayload(user), client);
   }
 
   async validateSchoolCode(code: string) {
@@ -537,7 +597,7 @@ export class AuthService {
     return await this.toSchoolPayload(user);
   }
 
-  async refresh(dto: RefreshTokenDto) {
+  async refresh(dto: RefreshTokenDto, client?: SessionClient) {
     const refreshSecret = this.configService.get<string>(
       'JWT_REFRESH_SECRET',
       'dev-refresh-secret',
@@ -545,6 +605,7 @@ export class AuthService {
     const payload = await this.jwtService.verifyAsync<{
       id: string;
       scope?: string;
+      sid?: string;
     }>(dto.refreshToken, {
       secret: refreshSecret,
     });
@@ -558,7 +619,85 @@ export class AuthService {
       throw new UnauthorizedException('User no longer exists');
     }
 
-    return this.issueSchoolTokens(user);
+    if (payload.sid) {
+      const row = await findSession(this.prisma, payload.sid);
+      if (
+        !row ||
+        !sessionIsActive(row, user.id) ||
+        row.refreshHash !== hashToken(dto.refreshToken)
+      ) {
+        throw new UnauthorizedException(
+          'This sign-in was ended. Sign in again.',
+        );
+      }
+      return this.issueSchoolTokens(user, { ...client, sid: payload.sid });
+    }
+
+    return this.issueSchoolTokens(user, client);
+  }
+
+  async assertSessionActive(sid: string, userId: string) {
+    const row = await findSession(this.prisma, sid);
+    if (!row || !sessionIsActive(row, userId)) {
+      throw new UnauthorizedException('This sign-in was ended. Sign in again.');
+    }
+    await touchSession(this.prisma, sid);
+  }
+
+  async listSessions(actor: AuthUser, client?: SessionClient) {
+    let accessToken: string | undefined;
+    let refreshToken: string | undefined;
+    let currentId = actor.sid;
+    if (!currentId) {
+      const issued = await this.issueSchoolTokens(actor, client);
+      accessToken = issued.accessToken;
+      refreshToken = issued.refreshToken;
+      currentId = issued.sessionId;
+    } else {
+      await touchSession(this.prisma, currentId);
+    }
+    const rows = await listActiveSessions(this.prisma, actor.id);
+    return {
+      sessions: rows.map((row) => ({
+        id: row.id,
+        deviceLabel: row.deviceLabel,
+        ip: row.ip,
+        createdAt: row.createdAt,
+        lastSeenAt: row.lastSeenAt,
+        current: row.id === currentId,
+      })),
+      accessToken,
+      refreshToken,
+    };
+  }
+
+  async revokeOneSession(actor: AuthUser, id: string) {
+    const revoked = await revokeSession(this.prisma, actor.id, id);
+    if (!revoked) {
+      throw new NotFoundException('That sign-in was not found');
+    }
+    return { revoked: true, current: id === actor.sid };
+  }
+
+  async revokeOtherDeviceSessions(actor: AuthUser, client?: SessionClient) {
+    let currentId = actor.sid;
+    let accessToken: string | undefined;
+    let refreshToken: string | undefined;
+    if (!currentId) {
+      const issued = await this.issueSchoolTokens(actor, client);
+      accessToken = issued.accessToken;
+      refreshToken = issued.refreshToken;
+      currentId = issued.sessionId;
+    }
+    await revokeOtherSessions(this.prisma, actor.id, currentId);
+    return { revoked: true, accessToken, refreshToken };
+  }
+
+  async logoutSession(actor: AuthUser) {
+    if (actor.sid) {
+      await revokeSession(this.prisma, actor.id, actor.sid);
+    }
+    return { loggedOut: true };
   }
 
   async toSchoolPayload(user: {
@@ -586,7 +725,7 @@ export class AuthService {
     };
   }
 
-  async issueSchoolTokens(payload: AuthUser) {
+  async issueSchoolTokens(payload: AuthUser, client?: SessionClient & { sid?: string }) {
     const refreshSecret = this.configService.get<string>(
       'JWT_REFRESH_SECRET',
       'dev-refresh-secret',
@@ -594,6 +733,40 @@ export class AuthService {
     const refreshExpiresIn = Number(
       this.configService.get<string>('JWT_REFRESH_EXPIRY_SECONDS', '604800'),
     );
+    const { sid: _existing, ...user } = payload;
+    const reuseId =
+      client?.sid ??
+      (await findRecentSession(
+        this.prisma,
+        user.id,
+        describeDevice(client?.userAgent).slice(0, 80),
+      ));
+    const sessionId = reuseId ?? newSessionId();
+    const tokenBody = { ...user, sid: sessionId };
+    const refreshToken = await this.jwtService.signAsync(tokenBody, {
+      secret: refreshSecret,
+      expiresIn: refreshExpiresIn,
+    });
+    const accessToken = await this.jwtService.signAsync(tokenBody);
+    const expiresAt = new Date(Date.now() + refreshExpiresIn * 1000);
+    if (reuseId) {
+      await rotateSession(
+        this.prisma,
+        reuseId,
+        hashToken(refreshToken),
+        expiresAt,
+        client,
+      );
+    } else {
+      await insertSession(this.prisma, {
+        id: sessionId,
+        userId: user.id,
+        schoolId: user.schoolId,
+        refreshHash: hashToken(refreshToken),
+        expiresAt,
+        client,
+      });
+    }
 
     const school = await this.prisma.school.findUnique({
       where: { id: payload.schoolId },
@@ -611,12 +784,10 @@ export class AuthService {
     });
 
     return {
-      accessToken: await this.jwtService.signAsync(payload),
-      refreshToken: await this.jwtService.signAsync(payload, {
-        secret: refreshSecret,
-        expiresIn: refreshExpiresIn,
-      }),
-      user: payload,
+      accessToken,
+      refreshToken,
+      sessionId,
+      user,
       school: school
         ? {
             id: school.id,

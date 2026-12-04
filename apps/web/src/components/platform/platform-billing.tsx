@@ -6,6 +6,7 @@ import { DashIcon } from "@/components/dashboard/dash-icons";
 import { useLocale } from "@/components/i18n/locale-provider";
 import { AppToast } from "@/components/ui/app-toast";
 import { handlePlatformAuthFailure } from "@/lib/platform-auth";
+import { TenantBillingDashboard } from "@/components/finance/fee-charts";
 import { getBillingSummary, type BillingSummary } from "@/lib/platform-billing";
 import type { PlatformDashboard, PlatformSchoolRow, PlatformSection } from "./platform-types";
 
@@ -298,6 +299,8 @@ export function PlatformBilling({ dashboard, schools, onNavigate }: Props) {
           </div>
         </article>
       </div>
+
+      {summary ? <TenantBillingDashboard summary={summary} /> : null}
 
       <section className="plat-billing-v2__panel">
         <h3 className="plat-billing-v2__panel-title">{t("platformUi.billingPlanDistribution")}</h3>

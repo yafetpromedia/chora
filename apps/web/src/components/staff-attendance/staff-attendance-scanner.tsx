@@ -7,11 +7,13 @@ import { AppToast } from "@/components/ui/app-toast";
 import {
   createIdCardScanner,
   ID_CARD_CAMERA_CONFIG,
+  setScanCameraTorch,
 } from "@/lib/id-card-scanner";
 import {
   scanStaffAttendance,
   type StaffScanResult,
 } from "@/lib/staff-attendance";
+import { ScanCameraTools } from "@/components/id-cards/scan-camera-tools";
 
 const SCANNER_ID = "staff-attendance-qr-reader";
 
@@ -109,6 +111,7 @@ export function StaffAttendanceScanner({
   async function stopCamera() {
     if (!scannerRef.current) return;
     try {
+      await setScanCameraTorch(SCANNER_ID, false).catch(() => undefined);
       await scannerRef.current.stop();
       await scannerRef.current.clear();
     } catch {
@@ -183,6 +186,7 @@ export function StaffAttendanceScanner({
                 </p>
               </div>
             ) : null}
+            <ScanCameraTools elementId={SCANNER_ID} active={cameraOn} />
           </div>
           <div className="sa-scan__controls">
             {!cameraOn ? (

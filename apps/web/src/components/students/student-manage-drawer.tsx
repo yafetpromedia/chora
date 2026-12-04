@@ -17,6 +17,7 @@ import { resetStudentPortalPassword, updateStudent } from "@/lib/school-setup";
 import { DashIcon } from "@/components/dashboard/dash-icons";
 import { StudentContactLinks } from "@/components/students/student-contact-links";
 import { StudentPhotoUpload } from "@/components/students/student-photo-upload";
+import { IdCardPngButton } from "@/components/id-cards/id-card-png-button";
 import { StudentIdCardView } from "@/components/students/student-id-card";
 import { getStudentIdCard } from "@/lib/student-cards";
 import type { StudentIdCard } from "@/lib/student-cards";
@@ -611,6 +612,17 @@ export function StudentManageDrawer({
                 ) : (
                   <p className="stu-field-hint">{t("studentManageUi.loadCardFailed")}</p>
                 )}
+                {idCard ? (
+                  <IdCardPngButton
+                    name={idCard.name}
+                    label={t("studentManageUi.downloadPng")}
+                    busyLabel={t("studentManageUi.savingPng")}
+                    onError={() => setError(t("studentManageUi.pngFailed"))}
+                    renderCard={() => (
+                      <StudentIdCardView card={idCard} variant="standard" showBack />
+                    )}
+                  />
+                ) : null}
                 {onViewIdCard ? (
                   <button
                     type="button"

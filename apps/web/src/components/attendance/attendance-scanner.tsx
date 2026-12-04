@@ -9,11 +9,13 @@ import { scanStudentAttendance, type ScanAttendanceResult } from "@/lib/student-
 import {
   createIdCardScanner,
   ID_CARD_CAMERA_CONFIG,
+  setScanCameraTorch,
 } from "@/lib/id-card-scanner";
 import { useLocale } from "@/components/i18n/locale-provider";
 import { AppToast } from "@/components/ui/app-toast";
 import { DashIcon } from "@/components/dashboard/dash-icons";
 import type { Html5Qrcode } from "html5-qrcode";
+import { ScanCameraTools } from "@/components/id-cards/scan-camera-tools";
 
 const SCANNER_ID = "attendance-qr-reader";
 
@@ -151,6 +153,7 @@ function AttendanceScannerInner() {
   async function stopCamera() {
     if (!scannerRef.current) return;
     try {
+      await setScanCameraTorch(SCANNER_ID, false).catch(() => undefined);
       await scannerRef.current.stop();
       await scannerRef.current.clear();
     } catch {
@@ -282,6 +285,7 @@ function AttendanceScannerInner() {
               <span className="att-scan__corner att-scan__corner--br" />
               {cameraOn ? <span className="att-scan__beam" /> : null}
             </div>
+            <ScanCameraTools elementId={SCANNER_ID} active={cameraOn} />
             {!cameraOn ? (
               <div className="att-scan__idle">
                 <div className="att-scan__idle-icon">

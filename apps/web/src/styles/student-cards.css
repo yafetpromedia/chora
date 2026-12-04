@@ -19,7 +19,7 @@
 .sid.sid--back {
   --sid-ratio: 1.585773;
   --sid-w: 85.6mm;
-  --sid-h: 53.98mm;
+  --sid-h: calc(var(--sid-w) / var(--sid-ratio));
   --sid-u: calc(var(--sid-h) / 100);
   /* School theme (overridable per card via inline style / brand CSS vars) */
   --sid-deep: var(--brand-accent-deep, #0f766e);
@@ -27,10 +27,10 @@
   --sid-bright: var(--brand-teal, #3d9b9b);
   --sid-light: var(--brand-cyan, #5ec9cf);
   width: var(--sid-w);
-  height: var(--sid-h);
-  min-height: var(--sid-h);
-  max-height: var(--sid-h);
-  max-width: var(--sid-w);
+  max-width: min(var(--sid-w), 100%);
+  height: auto;
+  min-height: 0;
+  max-height: none;
   aspect-ratio: 85.6 / 53.98;
   display: flex;
   flex-direction: column;
@@ -430,8 +430,8 @@
 }
 
 .sid__main--front {
-  --sid-photo-w: calc(var(--sid-u) * 44);
-  --sid-photo-h: calc(var(--sid-u) * 54);
+  --sid-photo-w: calc(var(--sid-u) * 40);
+  --sid-photo-h: calc(var(--sid-u) * 40);
   grid-template-columns: var(--sid-photo-w) minmax(0, 1fr);
   align-items: stretch;
   gap: calc(var(--sid-u) * 2.8);
@@ -468,7 +468,7 @@
   width: 100%;
   height: 100%;
   min-height: 0;
-  gap: calc(var(--sid-u) * 0.9);
+  gap: calc(var(--sid-u) * 0.7);
 }
 
 .sid__barcode-wrap {
@@ -477,7 +477,8 @@
   align-items: flex-end;
   justify-content: center;
   width: 100%;
-  min-height: calc(var(--sid-u) * 12);
+  min-height: 0;
+  max-height: calc(var(--sid-u) * 16);
   padding: 0 calc(var(--sid-u) * 0.3) calc(var(--sid-u) * 0.2);
 }
 
@@ -486,7 +487,8 @@
   width: 100%;
   max-width: 100%;
   height: auto;
-  overflow: visible;
+  max-height: calc(var(--sid-u) * 16);
+  overflow: hidden;
 }
 
 .sid__barcode text {
@@ -496,11 +498,11 @@
 
 .sid__photo-frame {
   position: relative;
-  width: var(--sid-photo-w);
-  height: var(--sid-photo-h);
+  width: 100%;
+  height: auto;
   min-height: 0;
-  max-height: var(--sid-photo-h);
-  flex-shrink: 0;
+  max-height: none;
+  flex: 1 1 auto;
   padding: calc(var(--sid-u) * 0.5);
   border-radius: calc(var(--sid-u) * 2.4);
   background: linear-gradient(145deg, #e8f4f5 0%, #f4fafb 48%, #fff 100%);
@@ -644,10 +646,10 @@
   display: grid;
   grid-template-columns: 1fr 1fr;
   grid-template-rows: repeat(4, auto);
-  column-gap: calc(var(--sid-u) * 2.8);
-  row-gap: calc(var(--sid-u) * 3.2);
+  column-gap: calc(var(--sid-u) * 2.2);
+  row-gap: calc(var(--sid-u) * 1.35);
   margin: 0;
-  padding-top: calc(var(--sid-u) * 1.6);
+  padding-top: calc(var(--sid-u) * 0.7);
   flex: 1 1 auto;
   min-height: 0;
   align-content: space-between;
@@ -704,38 +706,40 @@
 
 .sid__fields--body dt {
   margin: 0;
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  column-gap: calc(var(--sid-u) * 0.7);
-  row-gap: calc(var(--sid-u) * 0.2);
-  color: #94a3b8;
-  font-weight: 600;
-  font-size: calc(var(--sid-u) * 3);
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: #334155;
+  font-weight: 700;
+  font-size: calc(var(--sid-u) * 3.15);
   text-transform: uppercase;
-  letter-spacing: 0.06em;
+  letter-spacing: 0.02em;
   line-height: 1.15;
 }
 
 .sid__lbl-en {
-  color: #94a3b8;
-  font-weight: 600;
+  color: #334155;
+  font-weight: 700;
+}
+
+.sid__lbl-sep {
+  margin-inline: 0.28em;
+  color: #64748b;
+  font-weight: 700;
 }
 
 .sid__lbl-am {
-  color: #94a3b8;
-  font-size: 0.95em;
-  font-weight: 500;
+  color: #334155;
+  font-size: 0.98em;
+  font-weight: 600;
   text-transform: none;
   letter-spacing: 0;
-  opacity: 0.9;
+  opacity: 1;
 }
 
 .sid__lbl-am::before {
-  content: "·";
-  margin-inline-end: calc(var(--sid-u) * 0.55);
-  color: #cbd5e1;
-  font-weight: 600;
+  content: none;
 }
 
 .sid__fields--body dd {
@@ -743,8 +747,11 @@
   font-weight: 700;
   color: var(--sid-mid);
   line-height: 1.12;
-  font-size: calc(var(--sid-u) * 4.1);
+  font-size: calc(var(--sid-u) * 3.6);
   min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .sid__code {
@@ -951,9 +958,9 @@
 
 .sid__back-qr--large img,
 .sid__back-qr--large .sid__qr {
-  width: 100%;
-  max-width: var(--sid-back-col-w);
-  max-height: var(--sid-back-col-w);
+  width: calc(var(--sid-u) * 36);
+  max-width: 100%;
+  max-height: calc(var(--sid-u) * 36);
   height: auto;
   aspect-ratio: 1;
   border-radius: calc(var(--sid-u) * 1.6);
@@ -1038,11 +1045,11 @@
 
 .sid__body-contact-label {
   display: block;
-  font-size: calc(var(--sid-u) * 2.2);
-  font-weight: 600;
+  font-size: calc(var(--sid-u) * 2.6);
+  font-weight: 700;
   text-transform: uppercase;
-  letter-spacing: 0.06em;
-  color: #94a3b8;
+  letter-spacing: 0.03em;
+  color: #334155;
   line-height: 1.1;
 }
 
@@ -1581,7 +1588,7 @@
 .sid-my-panel__card .sid.sid--back,
 .sid-modal__body .sid,
 .sid-modal__body .sid.sid--back {
-  --sid-w: 400px;
+  --sid-w: 85.6mm;
   --sid-h: calc(var(--sid-w) / 1.585773);
 }
 
@@ -1746,10 +1753,27 @@
   font-size: 0.86rem;
 }
 
-.idcards-control select:focus {
+.idcards-control select:focus,
+.idcards-control input:focus {
   outline: none;
   border-color: var(--brand-teal);
   box-shadow: 0 0 0 3px rgba(13, 148, 136, 0.12);
+}
+
+.idcards-control input {
+  min-height: 2.35rem;
+  width: 100%;
+  padding: 0.45rem 0.7rem;
+  border: 1px solid #e2e8f0;
+  border-radius: 0.6rem;
+  background: #fff;
+  color: #0f172a;
+  font-family: inherit;
+  font-size: 0.86rem;
+}
+
+.idcards-control--grow {
+  flex: 1 1 16rem;
 }
 
 .idcards-toggle {
@@ -2004,7 +2028,7 @@
 
 @page {
   size: A4 portrait;
-  margin: 12mm;
+  margin: 8mm;
 }
 
 @media print {
@@ -2505,7 +2529,7 @@
   display: flex;
   justify-content: center;
   align-items: center;
-  overflow: hidden;
+  overflow: visible;
   padding: 0.85rem 0.55rem;
   background:
     linear-gradient(180deg, rgba(255, 255, 255, 0.7), transparent 40%),
@@ -2530,7 +2554,7 @@
 /* Screen: fit CR80 card to narrow phones without clipping */
 .sid-print-page .sid,
 .sid-print-page .sid.sid--back {
-  --sid-w: min(85.6mm, calc(100vw - 3.5rem));
+  --sid-w: min(85.6mm, calc(100vw - 2.5rem));
   --sid-h: calc(var(--sid-w) / 1.585773);
   width: var(--sid-w) !important;
   max-width: var(--sid-w) !important;
@@ -2656,18 +2680,19 @@
   }
 
   .sid-print-mount {
-    padding: 0;
+    padding: 4mm 0 0;
     margin: 0;
     border: none;
     box-shadow: none;
     border-radius: 0;
     page-break-inside: avoid;
     break-inside: avoid;
-    min-height: 100vh;
+    min-height: 0;
+    height: auto;
     display: flex;
     flex-direction: column;
     align-items: center;
-    justify-content: center;
+    justify-content: flex-start;
   }
 
   .sid-print-mount:not(.sid-print-mount--back) {
@@ -2677,8 +2702,8 @@
   }
 
   .sid-print-mount--back {
-    page-break-before: always;
-    break-before: page;
+    page-break-before: auto;
+    break-before: auto;
   }
 
   .sid-print-mount__frame {
@@ -2731,23 +2756,17 @@
   .sid-bulk-sheet {
     page-break-after: always;
     break-after: page;
-    padding: 0 0 4mm;
+    padding: 0;
+    width: 100%;
   }
 
   .sid-bulk-sheet:last-child {
+    break-after: auto;
     page-break-after: auto;
   }
 
   .sid-bulk-sheet__label {
-    font-size: 7pt;
-    font-weight: 800;
-    text-transform: uppercase;
-    letter-spacing: 0.08em;
-    color: #64748b;
-    margin: 0 0 2mm;
-    display: flex;
-    justify-content: space-between;
-    gap: 4mm;
+    display: none !important;
   }
 
   .sid-bulk-sheet__label--back {
@@ -2770,13 +2789,28 @@
     justify-content: center;
   }
 
-  .sid-bulk-grid--6 {
+  .sid-bulk-grid--6,
+  .sid-bulk-grid--10 {
     grid-template-columns: repeat(2, 85.6mm);
+  }
+
+  .sid-bulk-grid--10 {
+    gap: 2.5mm 3mm;
   }
 
   .sid-bulk-grid--8 {
     grid-template-columns: repeat(2, 85.6mm);
-    grid-template-rows: repeat(4, auto);
+    grid-auto-rows: 53.98mm;
+    gap: 4mm 8mm;
+    justify-content: center;
+    width: 100%;
+    margin: 0;
+  }
+
+  .sid-bulk-grid--9 {
+    grid-template-columns: repeat(3, 85.6mm);
+    gap: 4mm;
+    justify-content: center;
   }
 
   .sid-bulk-cell {
@@ -2793,7 +2827,7 @@
     height: var(--sid-h) !important;
     min-height: var(--sid-h) !important;
     max-height: var(--sid-h) !important;
-    margin: 0 auto;
+    margin: 0 !important;
     box-shadow: none !important;
     border: 0.25mm solid #94a3b8 !important;
     border-radius: 2mm !important;
@@ -2847,18 +2881,18 @@
   }
 }
 
-/* Screen preview: CR80 ratio sized for a 3-column grid */
+/* Screen preview: true CR80, so the card is not taller than the plastic */
 .idcards-preview-grid .sid,
 .idcards-preview-grid .sid.sid--back {
-  --sid-w: 340px;
-  --sid-h: calc(340px / 1.585773);
+  --sid-w: 85.6mm;
+  --sid-h: calc(var(--sid-w) / 1.585773);
 }
 
 .idcards-preview-grid .sid-wrap,
 .idcards-preview-grid .sid-wrap--print-duplex,
 .idcards-preview-grid .sid-wrap--duplex {
   width: 100%;
-  max-width: 340px;
+  max-width: 85.6mm;
   display: flex;
   justify-content: center;
 }
@@ -2871,31 +2905,56 @@
   gap: 0.75rem;
 }
 
-@media (max-width: 1180px) {
-  .idcards-preview-grid .sid,
-  .idcards-preview-grid .sid.sid--back {
-    --sid-w: 360px;
-    --sid-h: calc(360px / 1.585773);
-  }
+.idcards-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.55rem;
+  width: 100%;
+  min-width: 0;
+}
 
+.idcards-card__png {
+  min-height: 2.1rem;
+  padding: 0.35rem 0.8rem;
+  font-size: 0.78rem;
+}
+
+.stu-manage-card .idcards-card__png {
+  margin-top: 0.75rem;
+  align-self: flex-start;
+}
+
+.idcards-png-host {
+  position: fixed;
+  left: -14000px;
+  top: 0;
+  width: 520px;
+  pointer-events: none;
+}
+
+.idcards-png-host .sid,
+.idcards-png-host .sid.sid--back {
+  --sid-w: 520px;
+  --sid-h: calc(520px / 1.585773);
+  width: 520px;
+  max-width: 520px;
+  box-shadow: none;
+}
+
+@media (max-width: 1180px) {
   .idcards-preview-grid .sid-wrap,
   .idcards-preview-grid .sid-wrap--print-duplex,
   .idcards-preview-grid .sid-wrap--duplex {
-    max-width: 360px;
+    max-width: 85.6mm;
   }
 }
 
 @media (max-width: 720px) {
-  .idcards-preview-grid .sid,
-  .idcards-preview-grid .sid.sid--back {
-    --sid-w: 320px;
-    --sid-h: calc(320px / 1.585773);
-  }
-
   .idcards-preview-grid .sid-wrap,
   .idcards-preview-grid .sid-wrap--print-duplex,
   .idcards-preview-grid .sid-wrap--duplex {
-    max-width: 320px;
+    max-width: 85.6mm;
   }
 }
 
@@ -2945,6 +3004,13 @@
 
 .sid-print-dialog__toggle {
   margin-bottom: 0.85rem;
+}
+
+.sid-print-dialog__note {
+  margin: 0 0 0.85rem;
+  font-size: 0.82rem;
+  line-height: 1.45;
+  color: #475569;
 }
 
 .sid-print-dialog__summary {
@@ -3051,6 +3117,33 @@
   max-width: 210mm;
   margin: 0 auto;
   padding: 1rem;
+}
+
+@media print {
+  .sid-print-page--bulk {
+    max-width: none !important;
+    width: 100% !important;
+    padding: 0 !important;
+    margin: 0 !important;
+    overflow: visible !important;
+  }
+}
+
+.sid-bulk-grid {
+  display: grid;
+  gap: 2.5mm 3mm;
+  justify-content: center;
+}
+
+.sid-bulk-grid--6,
+.sid-bulk-grid--8,
+.sid-bulk-grid--10 {
+  grid-template-columns: repeat(2, 85.6mm);
+}
+
+.sid-bulk-grid--9 {
+  grid-template-columns: repeat(3, 85.6mm);
+  gap: 4mm;
 }
 
 /* Full-size bulk print (matches preview) */
@@ -3450,9 +3543,9 @@
 
 .tid-preview-stage .sid,
 .tid-preview-stage .sid.sid--back {
-  --sid-w: 400px;
+  --sid-w: 85.6mm;
   --sid-h: calc(var(--sid-w) / 1.585773);
-  box-shadow: 0 14px 36px rgba(30, 74, 74, 0.16);
+  box-shadow: 0 10px 24px rgba(30, 74, 74, 0.14);
 }
 
 .tid-preview-stage .sid-wrap--duplex,
@@ -3599,5 +3692,41 @@
   .tid-preview-stage .sid-wrap--print-duplex {
     width: 100%;
     max-width: 100%;
+  }
+}
+
+/* Print fit — one sheet per side, card inset so the printer does not clip it. */
+@media print {
+  .sid-bulk-sheet {
+    break-inside: avoid;
+    page-break-inside: avoid;
+    padding: 0 !important;
+    margin: 0 !important;
+  }
+
+  .sid-bulk-sheet__label,
+  .sid-bulk-sheet__label--back {
+    display: none !important;
+  }
+
+  .sid__head {
+    flex-basis: calc(var(--sid-u) * 14);
+    height: calc(var(--sid-u) * 14);
+    max-height: calc(var(--sid-u) * 14);
+  }
+
+  .sid__foot {
+    flex-basis: calc(var(--sid-u) * 8);
+    height: calc(var(--sid-u) * 8);
+    max-height: calc(var(--sid-u) * 8);
+  }
+
+  .sid__name {
+    font-size: calc(var(--sid-u) * 5.1);
+  }
+
+  .sid__barcode-wrap,
+  .sid__barcode {
+    max-height: calc(var(--sid-u) * 12);
   }
 }

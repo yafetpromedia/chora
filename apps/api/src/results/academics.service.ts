@@ -1,12 +1,13 @@
 import {
   BadRequestException,
+  ConflictException,
   ForbiddenException,
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import { SubscriptionsService } from '../subscriptions/subscriptions.service';
-import { AttendanceStatus, ResultWorkflowStatus } from '@prisma/client';
+import { AttendanceStatus, Prisma, ResultWorkflowStatus } from '@prisma/client';
 import { TeacherScopeService } from '../teachers/teacher-scope.service';
 import { ResultWorkflowService } from './result-workflow.service';
 import {
@@ -433,24 +434,34 @@ export class AcademicsService {
     return visible;
   }
 
-  createClassSubject(schoolId: string, dto: CreateClassSubjectDto) {
-    return this.prisma.classSubject.create({
-      data: {
-        schoolId,
-        subjectId: dto.subjectId,
-        academicYearId: dto.academicYearId,
-        gradeId: dto.gradeId,
-        sectionId: dto.sectionId ?? null,
-        teacherId: dto.teacherId ?? null,
-        assessmentTemplateId: dto.assessmentTemplateId ?? null,
-      },
-      include: {
-        subject: true,
-        grade: true,
-        section: true,
-        teacher: { select: { id: true, firstName: true, lastName: true } },
-      },
-    });
+  async createClassSubject(schoolId: string, dto: CreateClassSubjectDto) {
+    try {
+      return await this.prisma.classSubject.create({
+        data: {
+          schoolId,
+          subjectId: dto.subjectId,
+          academicYearId: dto.academicYearId,
+          gradeId: dto.gradeId,
+          sectionId: dto.sectionId ?? null,
+          teacherId: dto.teacherId ?? null,
+          assessmentTemplateId: dto.assessmentTemplateId ?? null,
+        },
+        include: {
+          subject: true,
+          grade: true,
+          section: true,
+          teacher: { select: { id: true, firstName: true, lastName: true } },
+        },
+      });
+    } catch (error) {
+      if (
+        error instanceof Prisma.PrismaClientKnownRequestError &&
+        error.code === 'P2002'
+      ) {
+        throw new ConflictException('This subject is already on this class');
+      }
+      throw error;
+    }
   }
 
   async updateClassSubject(
@@ -475,8 +486,8 @@ export class AcademicsService {
     }
 
     if (data.weeklySessions !== undefined) {
-      if (data.weeklySessions < 1 || data.weeklySessions > 2) {
-        throw new BadRequestException('Weekly sessions must be 1 or 2');
+      if (data.weeklySessions < 1 || data.weeklySessions > 5) {
+        throw new BadRequestException('Weekly sessions must be from 1 to 5');
       }
     }
 

@@ -11,6 +11,7 @@ import {
   getExamSeatingPlan,
   listExamSeatingPlans,
   updateExamSeatingPlan,
+  type ExamSeatingDistribution,
   type ExamSeatingPlan,
   type ExamSeatingPlanListItem,
   type ExamSeatingRoomInput,
@@ -65,6 +66,7 @@ export function ExamSeatingEditor({
   const [title, setTitle] = useState(defaultTitle);
   const [notes, setNotes] = useState("");
   const [sourceGradeIds, setSourceGradeIds] = useState<string[]>([]);
+  const [distribution, setDistribution] = useState<ExamSeatingDistribution>("mix");
   const [rooms, setRooms] = useState<RoomDraft[]>([
     emptyRoom(),
     emptyRoom(),
@@ -148,6 +150,7 @@ export function ExamSeatingEditor({
     setTitle(defaultTitle);
     setNotes("");
     setSourceGradeIds(grades.slice(0, 2).map((g) => g.id));
+    setDistribution("mix");
     setRooms([emptyRoom(), emptyRoom(), emptyRoom()]);
   }
 
@@ -186,6 +189,7 @@ export function ExamSeatingEditor({
         title: title.trim() || defaultTitle,
         notes: notes.trim() || null,
         sourceGradeIds,
+        distribution,
         rooms: roomPayload(),
       };
       const full = plan
@@ -311,19 +315,41 @@ export function ExamSeatingEditor({
         <fieldset className="ex-seat__grades">
           <legend>{t("examSeatingUi.sourceGrades")}</legend>
           <div className="ex-seat__grade-grid">
-            {grades.map((g) => (
-              <label key={g.id} className="ex-seat__grade">
-                <input
-                  type="checkbox"
-                  checked={sourceGradeIds.includes(g.id)}
-                  onChange={() => toggleGrade(g.id)}
+            {grades.map((g) => {
+              const on = sourceGradeIds.includes(g.id);
+              return (
+                <button
+                  key={g.id}
+                  type="button"
+                  className={`ex-seat__chip${on ? " is-on" : ""}`}
+                  aria-pressed={on}
+                  onClick={() => toggleGrade(g.id)}
                   disabled={!canEdit || busy}
-                />
-                <span>{g.name}</span>
-              </label>
-            ))}
+                >
+                  {g.name}
+                </button>
+              );
+            })}
           </div>
         </fieldset>
+
+        <label className="ex-field">
+          {t("examSeatingUi.distribution")}
+          <select
+            value={distribution}
+            onChange={(e) => setDistribution(e.target.value as ExamSeatingDistribution)}
+            disabled={!canEdit || busy}
+          >
+            <option value="mix">{t("examSeatingUi.distMix")}</option>
+            <option value="name">{t("examSeatingUi.distName")}</option>
+            <option value="section">{t("examSeatingUi.distSection")}</option>
+            <option value="results">{t("examSeatingUi.distResults")}</option>
+            <option value="random">{t("examSeatingUi.distRandom")}</option>
+          </select>
+          <span className="ex-seat__hint">
+            {t(`examSeatingUi.distHint_${distribution}`)}
+          </span>
+        </label>
 
         <div className="ex-seat__rooms">
           <div className="ex-seat__rooms-head">

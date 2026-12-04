@@ -15,7 +15,7 @@ import { AUTH_ROLE_KEY, AUTH_TOKEN_KEY, isSchoolWorkspaceRole } from "@/lib/auth
 import { hasPermission, Permission } from "@/lib/permissions";
 import { listGrades } from "@/lib/school-setup";
 import type { GradeWithSections } from "@/lib/api";
-import { listSubjects, type Subject } from "@/lib/results";
+import { listClassSubjects, listSubjects, type ClassSubject, type Subject } from "@/lib/results";
 import { getSchoolSettings } from "@/lib/school-settings";
 import {
   getExamSchedule,
@@ -110,6 +110,7 @@ export default function AdminExamScheduleDetailPage() {
   const [days, setDays] = useState<DraftDay[]>([]);
   const [grades, setGrades] = useState<GradeWithSections[]>([]);
   const [subjects, setSubjects] = useState<Subject[]>([]);
+  const [classSubjects, setClassSubjects] = useState<ClassSubject[]>([]);
   const [schoolName, setSchoolName] = useState("");
   const [title, setTitle] = useState("");
   const [shiftLabel, setShiftLabel] = useState("");
@@ -138,6 +139,7 @@ export default function AdminExamScheduleDetailPage() {
         setDays(scheduleToDraft(sch));
         setGrades(g);
         setSubjects(sub);
+        setClassSubjects(await listClassSubjects(sch.academicYearId).catch(() => []));
         setSchoolName(settings?.name ?? "");
       } catch (err) {
         setError(err instanceof Error ? err.message : t("adminExamDetailUi.loadFailed"));
@@ -247,6 +249,107 @@ export default function AdminExamScheduleDetailPage() {
         d.key !== dayKey ? d : { ...d, slots: d.slots.filter((s) => s.key !== slotKey) },
       ),
     );
+  }
+
+  function scheduledForGrade(gradeId: string, exceptSlotKey?: string) {
+    const ids = new Set<string>();
+    const labels = new Set<string>();
+    for (const day of days) {
+      if (day.isStudyDay) continue;
+      for (const slot of day.slots) {
+        if (slot.key === exceptSlotKey) continue;
+        if (slot.gradeId !== gradeId) continue;
+        if (slot.subjectId) ids.add(slot.subjectId);
+        const label = slot.subjectLabel.trim().toLowerCase();
+        if (label) labels.add(label);
+      }
+    }
+    return { ids, labels };
+  }
+
+  function subjectsForSlot(slot: DraftSlot, includeCurrent = true) {
+    const taken = scheduledForGrade(slot.gradeId, slot.key);
+    const linkedIds = new Set(
+      classSubjects.filter((row) => row.grade.id === slot.gradeId).map((row) => row.subject.id),
+    );
+    const pool = linkedIds.size
+      ? subjects.filter((subject) => linkedIds.has(subject.id))
+      : subjects;
+    return pool.filter((subject) => {
+      if (includeCurrent && subject.id && subject.id === slot.subjectId) return true;
+      if (taken.ids.has(subject.id)) return false;
+      if (taken.labels.has(subject.name.trim().toLowerCase())) return false;
+      return true;
+    });
+  }
+
+  function shiftClock(value: string, hours: number) {
+    const [h, m] = value.split(":").map((part) => Number.parseInt(part, 10));
+    if (!Number.isFinite(h) || !Number.isFinite(m)) return value;
+    const total = ((h + hours) * 60 + m + 24 * 60) % (24 * 60);
+    return `${String(Math.floor(total / 60)).padStart(2, "0")}:${String(total % 60).padStart(2, "0")}`;
+  }
+
+  function fillRemaining() {
+    const examDays = days.filter((day) => !day.isStudyDay && day.examDate);
+    if (examDays.length === 0) {
+      setError(t("adminExamDetailUi.fillRestNone"));
+      setSaved("");
+      return;
+    }
+    const byGrade = new Map<string, { subjectId: string; name: string }[]>();
+    for (const row of classSubjects) {
+      const list = byGrade.get(row.grade.id) ?? [];
+      if (!list.some((item) => item.subjectId === row.subject.id)) {
+        list.push({ subjectId: row.subject.id, name: row.subject.name });
+      }
+      byGrade.set(row.grade.id, list);
+    }
+    if (byGrade.size === 0) {
+      setError(t("adminExamDetailUi.fillRestEmpty"));
+      setSaved("");
+      return;
+    }
+
+    const next = days.map((day) => ({ ...day, slots: [...day.slots] }));
+    const openDays = next.filter((day) => !day.isStudyDay && day.examDate);
+    let placed = 0;
+    for (const [gradeId, gradeSubjects] of byGrade) {
+      const used = new Set(
+        next.flatMap((day) =>
+          day.slots
+            .filter((slot) => slot.gradeId === gradeId && slot.subjectId)
+            .map((slot) => slot.subjectId),
+        ),
+      );
+      for (const subject of gradeSubjects) {
+        if (used.has(subject.subjectId)) continue;
+        const day = [...openDays].sort(
+          (a, b) =>
+            a.slots.filter((slot) => slot.gradeId === gradeId).length -
+            b.slots.filter((slot) => slot.gradeId === gradeId).length,
+        )[0];
+        if (!day) continue;
+        const already = day.slots.filter((slot) => slot.gradeId === gradeId).length;
+        const start =
+          already > 0 ? shiftClock(day.defaultStartTime || "08:00", already * 2) : day.defaultStartTime;
+        const end =
+          already > 0 ? shiftClock(day.defaultEndTime || "10:00", already * 2) : day.defaultEndTime;
+        day.slots.push({
+          key: newKey(),
+          gradeId,
+          subjectId: subject.subjectId,
+          subjectLabel: subject.name,
+          startTime: start,
+          endTime: end,
+        });
+        used.add(subject.subjectId);
+        placed += 1;
+      }
+    }
+    setDays(next);
+    setError("");
+    setSaved(placed > 0 ? t("adminExamDetailUi.fillRestDone") : t("adminExamDetailUi.fillRestEmpty"));
   }
 
   async function onSave() {
@@ -453,6 +556,9 @@ export default function AdminExamScheduleDetailPage() {
                 <button type="button" className="ex-btn ex-btn--ghost" onClick={addStudyDay}>
                   {t("adminExamDetailUi.addStudyDay")}
                 </button>
+                <button type="button" className="ex-btn ex-btn--ghost" onClick={fillRemaining}>
+                  {t("adminExamDetailUi.fillRest")}
+                </button>
               </div>
             ) : null}
 
@@ -544,9 +650,18 @@ export default function AdminExamScheduleDetailPage() {
                                 value={slot.gradeId}
                                 disabled={!canEdit}
                                 aria-label={t("adminExamDetailUi.gradeAria")}
-                                onChange={(e) =>
-                                  updateSlot(day.key, slot.key, { gradeId: e.target.value })
-                                }
+                                onChange={(e) => {
+                                  const gradeId = e.target.value;
+                                  const stillOffered = subjectsForSlot({ ...slot, gradeId }, false).some(
+                                    (subject) => subject.id === slot.subjectId,
+                                  );
+                                  updateSlot(day.key, slot.key, {
+                                    gradeId,
+                                    ...(slot.subjectId && !stillOffered
+                                      ? { subjectId: "", subjectLabel: "" }
+                                      : {}),
+                                  });
+                                }}
                               >
                                 {grades.map((g) => (
                                   <option key={g.id} value={g.id}>
@@ -567,7 +682,7 @@ export default function AdminExamScheduleDetailPage() {
                                 }}
                               >
                                 <option value="">{t("adminExamDetailUi.customPick")}</option>
-                                {subjects.map((s) => (
+                                {subjectsForSlot(slot).map((s) => (
                                   <option key={s.id} value={s.id}>
                                     {s.name}
                                   </option>

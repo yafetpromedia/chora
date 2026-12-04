@@ -133,6 +133,9 @@ function BiLabel({ en, am }: { en: string; am: string }) {
   return (
     <>
       <span className="sid__lbl-en">{en}</span>
+      <span className="sid__lbl-sep" aria-hidden>
+        ·
+      </span>
       <span className="sid__lbl-am" lang="am">
         {am}
       </span>

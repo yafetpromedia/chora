@@ -6,7 +6,7 @@ import {
   UnauthorizedException,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { Gender } from '@prisma/client';
+import { Gender, Prisma } from '@prisma/client';
 import { createHash, randomBytes } from 'crypto';
 import { PrismaService } from '../prisma/prisma.service';
 import type {
@@ -15,6 +15,8 @@ import type {
   FayedaVerificationToken,
   FayedaVerifiedProfile,
 } from './fayeda.types';
+
+export const FAYEDA_SIGNUP_SCOPE = 'signup';
 
 const SESSION_TTL_MS = 10 * 60 * 1000;
 const TOKEN_TTL_MS = 30 * 60 * 1000;
@@ -119,27 +121,15 @@ export class FayedaService {
     const identifierType = this.resolveIdentifierType(normalized);
 
     await this.assertNotAlreadyEnrolled(schoolId, normalized, identifierType);
+    return this.openSession(schoolId, normalized, identifierType);
+  }
 
-    this.purgeExpired();
-
-    const sessionId = `fyd_${randomBytes(12).toString('hex')}`;
-    const code = this.config.get<string>('FAYEDA_MOCK_OTP') ?? '123456';
-    const phone = this.resolvePhone(normalized);
-
-    this.sessions.set(sessionId, {
-      sessionId,
-      schoolId,
-      identifier: normalized,
-      identifierType,
-      code,
-      expiresAt: Date.now() + SESSION_TTL_MS,
-    });
-
-    return {
-      sessionId,
-      maskedPhone: this.maskPhone(phone),
-      identifierType,
-    };
+  async sendSignupCode(identifier: string): Promise<FayedaSendCodeResult> {
+    const normalized = identifier.replace(/\D/g, '');
+    const identifierType = this.resolveIdentifierType(normalized);
+    const profile = this.lookupProfile(normalized, identifierType);
+    await this.assertIdentityAvailable(profile.fan, profile.fcn ?? undefined);
+    return this.openSession(FAYEDA_SIGNUP_SCOPE, normalized, identifierType);
   }
 
   async verifyCode(
@@ -164,12 +154,16 @@ export class FayedaService {
       session.identifier,
       session.identifierType,
     );
-    await this.assertNotAlreadyEnrolled(
-      schoolId,
-      profile.fan,
-      'FAN',
-      profile.fcn ?? undefined,
-    );
+    if (schoolId === FAYEDA_SIGNUP_SCOPE) {
+      await this.assertIdentityAvailable(profile.fan, profile.fcn ?? undefined);
+    } else {
+      await this.assertNotAlreadyEnrolled(
+        schoolId,
+        profile.fan,
+        'FAN',
+        profile.fcn ?? undefined,
+      );
+    }
 
     const verificationToken = `fvt_${randomBytes(16).toString('hex')}`;
     const rest: FayedaVerificationToken['profile'] = { ...profile };
@@ -187,6 +181,37 @@ export class FayedaService {
     return { ...rest, verificationToken };
   }
 
+  verifySignupCode(sessionId: string, code: string) {
+    return this.verifyCode(FAYEDA_SIGNUP_SCOPE, sessionId, code);
+  }
+
+  private openSession(
+    schoolId: string,
+    identifier: string,
+    identifierType: 'FAN' | 'FCN',
+  ): FayedaSendCodeResult {
+    this.purgeExpired();
+
+    const sessionId = `fyd_${randomBytes(12).toString('hex')}`;
+    const code = this.config.get<string>('FAYEDA_MOCK_OTP') ?? '123456';
+    const phone = this.resolvePhone(identifier);
+
+    this.sessions.set(sessionId, {
+      sessionId,
+      schoolId,
+      identifier,
+      identifierType,
+      code,
+      expiresAt: Date.now() + SESSION_TTL_MS,
+    });
+
+    return {
+      sessionId,
+      maskedPhone: this.maskPhone(phone),
+      identifierType,
+    };
+  }
+
   consumeVerificationToken(
     schoolId: string,
     token: string,
@@ -196,12 +221,52 @@ export class FayedaService {
     const entry = this.tokens.get(token);
     if (!entry || entry.schoolId !== schoolId) {
       throw new BadRequestException(
-        'Fayeda verification expired. Verify the student again.',
+        'Fayeda verification expired. Verify again.',
       );
     }
 
     this.tokens.delete(token);
     return entry.profile;
+  }
+
+  async stampUser(
+    userId: string,
+    profile: Omit<FayedaVerifiedProfile, 'verificationToken'>,
+  ) {
+    await this.prisma.$executeRaw(Prisma.sql`
+      UPDATE "User"
+      SET "fayedaFan" = ${profile.fan},
+          "fayedaFcn" = ${profile.fcn},
+          "fayedaVerifiedAt" = NOW(),
+          "photoUrl" = COALESCE(NULLIF("photoUrl", ''), ${profile.photoUrl}),
+          "phone" = COALESCE("phone", ${profile.phone})
+      WHERE "id" = ${userId}
+    `);
+  }
+
+  async stampApplication(
+    applicationId: string,
+    profile: Omit<FayedaVerifiedProfile, 'verificationToken'>,
+  ) {
+    await this.prisma.$executeRaw(Prisma.sql`
+      UPDATE "AdmissionApplication"
+      SET "fan" = ${profile.fan},
+          "fcn" = ${profile.fcn},
+          "fayedaVerifiedAt" = NOW(),
+          "photoUrl" = ${profile.photoUrl}
+      WHERE "id" = ${applicationId}
+    `);
+  }
+
+  async readApplicationIdentity(applicationId: string) {
+    const rows = await this.prisma.$queryRaw<
+      Array<{ fan: string | null; fcn: string | null; photoUrl: string | null }>
+    >(Prisma.sql`
+      SELECT "fan", "fcn", "photoUrl" FROM "AdmissionApplication" WHERE "id" = ${applicationId} LIMIT 1
+    `);
+    const row = rows[0];
+    if (!row?.fan && !row?.fcn) return null;
+    return row;
   }
 
   private resolveIdentifierType(identifier: string): 'FAN' | 'FCN' {
@@ -238,6 +303,65 @@ export class FayedaService {
     if (existing) {
       throw new ConflictException(
         `${existing.user.firstName} ${existing.user.lastName} is already enrolled with this Fayeda ID`,
+      );
+    }
+
+    const ids = [fan, fcn].filter((value): value is string => Boolean(value));
+    if (!ids.length) return;
+
+    const people = await this.prisma.$queryRaw<
+      Array<{ firstName: string; lastName: string }>
+    >(Prisma.sql`
+      SELECT "firstName", "lastName" FROM "User"
+      WHERE "schoolId" = ${schoolId}
+        AND (
+          "fayedaFan" IN (${Prisma.join(ids)})
+          OR "fayedaFcn" IN (${Prisma.join(ids)})
+        )
+      LIMIT 1
+    `);
+    const person = people[0];
+    if (person) {
+      throw new ConflictException(
+        `${person.firstName} ${person.lastName} is already registered with this Fayeda ID`,
+      );
+    }
+
+    const applicants = await this.prisma.$queryRaw<
+      Array<{ firstName: string; lastName: string }>
+    >(Prisma.sql`
+      SELECT "firstName", "lastName" FROM "AdmissionApplication"
+      WHERE "schoolId" = ${schoolId}
+        AND (
+          "fan" IN (${Prisma.join(ids)})
+          OR "fcn" IN (${Prisma.join(ids)})
+        )
+      LIMIT 1
+    `);
+    const applicant = applicants[0];
+    if (applicant) {
+      throw new ConflictException(
+        `${applicant.firstName} ${applicant.lastName} already has an application with this Fayeda ID`,
+      );
+    }
+  }
+
+  private async assertIdentityAvailable(fan?: string, fcn?: string) {
+    const ids = [fan, fcn].filter((value): value is string => Boolean(value));
+    if (!ids.length) return;
+
+    const people = await this.prisma.$queryRaw<
+      Array<{ firstName: string; lastName: string }>
+    >(Prisma.sql`
+      SELECT "firstName", "lastName" FROM "User"
+      WHERE "fayedaFan" IN (${Prisma.join(ids)})
+         OR "fayedaFcn" IN (${Prisma.join(ids)})
+      LIMIT 1
+    `);
+    const person = people[0];
+    if (person) {
+      throw new ConflictException(
+        `${person.firstName} ${person.lastName} is already registered with this Fayeda ID`,
       );
     }
   }

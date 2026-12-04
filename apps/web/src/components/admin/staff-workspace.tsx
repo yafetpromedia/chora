@@ -5,6 +5,7 @@ import { FormEvent, useEffect, useMemo, useState } from "react";
 import { useLocale } from "@/components/i18n/locale-provider";
 import { AdminStaffPhotoField } from "@/components/admin/admin-staff-photo-field";
 import { DashIcon } from "@/components/dashboard/dash-icons";
+import { FayedaVerifyPanel } from "@/components/fayeda/fayeda-verify-panel";
 import { StaffPermissionsDrawer } from "@/components/teachers/staff-permissions-drawer";
 import { useCurrentUserId } from "@/lib/use-client-snapshot";
 import { OFFICE_STAFF_ROLE_SLUGS } from "@/lib/people";
@@ -33,6 +34,16 @@ function initials(name: string) {
     .join("")
     .slice(0, 2)
     .toUpperCase();
+}
+
+function visibleStaffEmail(email: string) {
+  return /@users\.chora\.app$/i.test(email) ? "" : email;
+}
+
+function staffMeta(person: TeacherRecord) {
+  return [person.teacherId, person.username, visibleStaffEmail(person.email)]
+    .filter(Boolean)
+    .join(" · ");
 }
 
 function displayName(t: TeacherRecord) {
@@ -96,10 +107,13 @@ export function StaffWorkspace() {
   const currentUserId = useCurrentUserId();
 
   const [email, setEmail] = useState("");
+  const [username, setUsername] = useState("");
+  const [staffId, setStaffId] = useState("");
   const [firstName, setFirstName] = useState("");
   const [lastName, setLastName] = useState("");
   const [password, setPassword] = useState("");
   const [roleTemplateSlug, setRoleTemplateSlug] = useState("reception");
+  const [fayedaToken, setFayedaToken] = useState<string | undefined>();
 
   const staffRoles = useMemo(
     () =>
@@ -127,6 +141,8 @@ export function StaffWorkspace() {
         (person) =>
           displayName(person).toLowerCase().includes(q) ||
           person.email.toLowerCase().includes(q) ||
+          (person.username ?? "").toLowerCase().includes(q) ||
+          (person.teacherId ?? "").toLowerCase().includes(q) ||
           roleLabel(person, t).toLowerCase().includes(q) ||
           teamLabel(person, t).toLowerCase().includes(q),
       );
@@ -190,7 +206,10 @@ export function StaffWorkspace() {
 
   function resetForm() {
     setEmail("");
+    setUsername("");
+    setStaffId("");
     setFirstName("");
+    setFayedaToken(undefined);
     setLastName("");
     setPassword("");
     setRoleTemplateSlug("reception");
@@ -206,7 +225,9 @@ export function StaffWorkspace() {
     setEditTarget(person);
     setFirstName(person.firstName ?? "");
     setLastName(person.lastName ?? "");
-    setEmail(person.email ?? "");
+    setEmail(visibleStaffEmail(person.email));
+    setUsername(person.username ?? "");
+    setStaffId(person.teacherId ?? "");
     setPassword("");
     setRoleTemplateSlug(person.roleTemplateSlug ?? "reception");
     setDrawerOpen(true);
@@ -277,7 +298,9 @@ export function StaffWorkspace() {
         await updateTeacher(editTarget.userId, {
           firstName: firstName.trim(),
           lastName: lastName.trim(),
-          email: email.trim(),
+          email: email.trim() || undefined,
+          username: username.trim(),
+          staffId: staffId.trim(),
           password: password.trim() || undefined,
           roleTemplateSlug,
         });
@@ -292,11 +315,14 @@ export function StaffWorkspace() {
         );
       } else {
         await createTeacher({
-          email: email.trim(),
+          email: email.trim() || undefined,
+          username: username.trim(),
+          staffId: staffId.trim(),
           firstName: firstName.trim(),
           lastName: lastName.trim(),
           password: password || undefined,
           roleTemplateSlug,
+          fayedaVerificationToken: fayedaToken,
         });
       }
       setDrawerOpen(false);
@@ -497,7 +523,7 @@ export function StaffWorkspace() {
                               {roleLabel(person, t)}
                             </span>
                           </div>
-                          <span className="tch-v2__meta">{person.email}</span>
+                          <span className="tch-v2__meta">{staffMeta(person)}</span>
                         </div>
                       </div>
                     </td>
@@ -524,7 +550,7 @@ export function StaffWorkspace() {
                   </span>
                   <div>
                     <strong className="tch-v2__name">{displayName(person)}</strong>
-                    <span className="tch-v2__meta">{person.email}</span>
+                    <span className="tch-v2__meta">{staffMeta(person)}</span>
                     <span className="tch-v2__badge tch-v2__badge--role">
                       {roleLabel(person, t)}
                     </span>
@@ -595,6 +621,16 @@ export function StaffWorkspace() {
 
             <form className="tch-drawer-shell__form" onSubmit={(e) => void onSubmit(e)}>
               <div className="tch-drawer-shell__body tch-drawer">
+                {!editTarget ? (
+                  <FayedaVerifyPanel
+                    onVerified={(profile) => {
+                      setFayedaToken(profile.verificationToken);
+                      setFirstName(profile.firstName);
+                      setLastName(profile.lastName);
+                    }}
+                    onClear={() => setFayedaToken(undefined)}
+                  />
+                ) : null}
                 <label>
                   {t("adminStaffUi.role")}
                   <select
@@ -625,12 +661,31 @@ export function StaffWorkspace() {
                   <input value={lastName} onChange={(e) => setLastName(e.target.value)} required />
                 </label>
                 <label>
-                  {t("adminStaffUi.email")}
+                  {t("adminStaffUi.staffId")}
+                  <input
+                    value={staffId}
+                    onChange={(e) => setStaffId(e.target.value)}
+                    required
+                    autoComplete="off"
+                  />
+                </label>
+                <label>
+                  {t("adminStaffUi.username")}
+                  <input
+                    value={username}
+                    onChange={(e) => setUsername(e.target.value)}
+                    required
+                    minLength={3}
+                    autoComplete="off"
+                  />
+                </label>
+                <label>
+                  {t("adminStaffUi.emailOptional")}
                   <input
                     type="email"
                     value={email}
                     onChange={(e) => setEmail(e.target.value)}
-                    required
+                    placeholder={t("adminStaffUi.optional")}
                   />
                 </label>
                 <label>

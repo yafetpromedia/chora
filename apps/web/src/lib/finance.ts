@@ -43,6 +43,9 @@ export type FinanceAnalytics = {
   paidStudents: number;
   unpaidStudents: number;
   overdueFeesCount: number;
+  monthlyCollections?: { month: string; collectedCents: number }[];
+  byFeeType?: { name: string; dueCents: number; collectedCents: number }[];
+  byStatus?: { status: string; count: number; balanceCents: number }[];
 };
 
 export type StudentFinanceSummary = {

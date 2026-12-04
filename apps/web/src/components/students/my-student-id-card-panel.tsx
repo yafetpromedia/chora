@@ -1,9 +1,10 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { DashIcon } from "@/components/dashboard/dash-icons";
 import { StudentIdCardView } from "@/components/students/student-id-card";
 import { StudentIdCardModal } from "@/components/students/student-id-card-modal";
+import { downloadIdCardsPng } from "@/lib/id-card-png";
 import { getMyStudentIdCard, type StudentIdCard } from "@/lib/student-cards";
 import { useLocale } from "@/components/i18n/locale-provider";
 
@@ -37,6 +38,9 @@ export function MyStudentIdCardPanel() {
   const [error, setError] = useState("");
   const [previewBack, setPreviewBack] = useState(false);
   const [modalOpen, setModalOpen] = useState(false);
+  const [savingPng, setSavingPng] = useState(false);
+  const [pngError, setPngError] = useState("");
+  const stageRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     void getMyStudentIdCard()
@@ -168,6 +172,22 @@ export function MyStudentIdCardPanel() {
             </button>
             <button
               type="button"
+              className="tid-btn tid-btn--ghost"
+              disabled={savingPng}
+              onClick={() => {
+                const stage = stageRef.current;
+                if (!stage) return;
+                setSavingPng(true);
+                setPngError("");
+                void downloadIdCardsPng(stage, card.name)
+                  .catch(() => setPngError(t("idCardPortal.pngFailed")))
+                  .finally(() => setSavingPng(false));
+              }}
+            >
+              {savingPng ? t("idCardPortal.savingPng") : t("idCardPortal.downloadPng")}
+            </button>
+            <button
+              type="button"
               className="tid-btn tid-btn--primary"
               onClick={() =>
                 window.open(
@@ -192,7 +212,8 @@ export function MyStudentIdCardPanel() {
             {previewBack ? t("idCardPortal.frontBack") : t("idCardPortal.frontOnly")}
           </span>
         </div>
-        <div className="tid-preview-stage sid-portal__stage">
+        {pngError ? <p className="tid-alert tid-alert--error">{pngError}</p> : null}
+        <div className="tid-preview-stage sid-portal__stage" ref={stageRef}>
           <StudentIdCardView
             card={card}
             showBack={previewBack}

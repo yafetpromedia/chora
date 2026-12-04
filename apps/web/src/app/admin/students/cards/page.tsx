@@ -5,6 +5,7 @@ import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { DashboardPage } from "@/components/dashboard/dashboard-page";
 import { DashIcon } from "@/components/dashboard/dash-icons";
+import { IdCardPngButton } from "@/components/id-cards/id-card-png-button";
 import { StudentIdCardView } from "@/components/students/student-id-card";
 import { StudentIdCardPrintDialog } from "@/components/students/student-id-card-print-dialog";
 import { listGrades } from "@/lib/school-setup";
@@ -215,13 +216,23 @@ export default function StudentCardsPage() {
         ) : (
           <div className="idcards-preview-grid">
             {cards.map((card) => (
-              <StudentIdCardView
-                key={card.studentProfileId}
-                card={card}
-                variant="standard"
-                showBack={previewBack}
-                className={previewBack ? "sid-wrap--print-duplex" : undefined}
-              />
+              <div key={card.studentProfileId} className="idcards-card">
+                <StudentIdCardView
+                  card={card}
+                  variant="standard"
+                  showBack={previewBack}
+                  className={previewBack ? "sid-wrap--print-duplex" : undefined}
+                />
+                <IdCardPngButton
+                  name={card.name}
+                  label={t("adminStudentCardsPageUi.downloadPng")}
+                  busyLabel={t("adminStudentCardsPageUi.savingPng")}
+                  onError={() => setError(t("adminStudentCardsPageUi.pngFailed"))}
+                  renderCard={() => (
+                    <StudentIdCardView card={card} variant="standard" showBack />
+                  )}
+                />
+              </div>
             ))}
           </div>
         )}

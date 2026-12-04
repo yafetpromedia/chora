@@ -108,6 +108,8 @@ export class AdminAnalyticsService {
               financeTotal > 0
                 ? Math.round((collected / financeTotal) * 100)
                 : 0,
+            monthlyCollections: finance.monthlyCollections,
+            byFeeType: finance.byFeeType,
           }
         : null,
       insights: {

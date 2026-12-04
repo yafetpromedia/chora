@@ -610,6 +610,10 @@ model User {
   username        String
   email           String              @unique
   phone           String?
+  photoUrl        String?             @db.Text
+  fayedaFan       String?
+  fayedaFcn       String?
+  fayedaVerifiedAt DateTime?
   firstName       String
   lastName        String
   externalRef     String?
@@ -632,6 +636,7 @@ model User {
   leaveRequestsReviewed    LeaveRequest[]          @relation("LeaveRequestReviewedBy")
   leaveBalances            LeaveBalance[]
   staffQrCredential        StaffQrCredential?
+  authSessions             AuthSession[]
   employeeProfile          EmployeeProfile?
   supervisedEmployees      EmployeeProfile[]  @relation("EmployeeSupervisor")
   employmentHistoriesChanged EmploymentHistory[] @relation("EmploymentHistoryChangedBy")
@@ -671,6 +676,24 @@ model User {
   @@index([schoolId, role])
   @@index([schoolId, staffRole])
   @@index([phone])
+}
+
+/// A signed-in browser or device. Revoking a row ends that sign-in.
+model AuthSession {
+  id           String    @id
+  userId       String
+  user         User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  schoolId     String
+  refreshHash  String
+  userAgent    String?   @db.Text
+  ip           String?
+  deviceLabel  String
+  createdAt    DateTime  @default(now())
+  lastSeenAt   DateTime  @default(now())
+  expiresAt    DateTime
+  revokedAt    DateTime?
+
+  @@index([userId, revokedAt])
 }
 
 enum AdmissionStatus {
@@ -2891,6 +2914,10 @@ model AdmissionApplication {
   dateOfBirth       DateTime?
   idNumber          String?
   phone             String?
+  fan               String?
+  fcn               String?
+  fayedaVerifiedAt  DateTime?
+  photoUrl          String?          @db.Text
   fatherName        String
   fatherPhone       String
   motherName        String

@@ -31,6 +31,7 @@ import {
   type FeeType,
   type FinanceAnalytics,
 } from "@/lib/finance";
+import { FeeManagementDashboard } from "@/components/finance/fee-charts";
 import { AppToast } from "@/components/ui/app-toast";
 import { AUTH_ROLE_KEY, AUTH_TOKEN_KEY, isSchoolWorkspaceRole } from "@/lib/auth";
 import {
@@ -343,6 +344,8 @@ export default function AdminFinancePage() {
 
         <AppToast message={error} tone="error" onDismiss={() => setError("")} />
         <AppToast message={success} tone="success" onDismiss={() => setSuccess("")} />
+
+        {!loading && analytics ? <FeeManagementDashboard analytics={analytics} /> : null}
 
         <div className="fin-v2__toolbar">
           <nav className="fin-v2__tabs" aria-label="Finance">

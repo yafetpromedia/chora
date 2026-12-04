@@ -133,6 +133,13 @@ export async function deleteExamSchedule(id: string) {
   return apiDelete<{ ok: boolean }>(`/schools/exam-schedules/${id}`);
 }
 
+export type ExamSeatingDistribution =
+  | "mix"
+  | "name"
+  | "section"
+  | "results"
+  | "random";
+
 export type ExamSeatingRoomInput = {
   name: string;
   roomRef?: string | null;
@@ -196,6 +203,7 @@ export async function createExamSeatingPlan(
     title: string;
     notes?: string | null;
     sourceGradeIds: string[];
+    distribution?: ExamSeatingDistribution;
     rooms: ExamSeatingRoomInput[];
   },
 ) {
@@ -212,6 +220,7 @@ export async function updateExamSeatingPlan(
     title?: string;
     notes?: string | null;
     sourceGradeIds: string[];
+    distribution?: ExamSeatingDistribution;
     rooms: ExamSeatingRoomInput[];
   },
 ) {

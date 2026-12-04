@@ -1,31 +1,13 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { DashIcon } from "@/components/dashboard/dash-icons";
 import { TeacherIdCardView } from "@/components/teacher/teacher-id-card";
 import { TeacherIdCardModal } from "@/components/teacher/teacher-id-card-modal";
 import { TeacherIdPhotoUpload } from "@/components/teacher/teacher-id-photo-upload";
+import { downloadIdCardsPng } from "@/lib/id-card-png";
 import { getMyTeacherIdCard, type TeacherIdCard } from "@/lib/teacher-cards";
 import { useLocale } from "@/components/i18n/locale-provider";
-
-function IdCardIcon({ className }: { className?: string }) {
-  return (
-    <svg
-      className={className}
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="2"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      aria-hidden
-    >
-      <rect x="2" y="5" width="20" height="14" rx="2" />
-      <circle cx="8" cy="12" r="2" />
-      <path d="M14 10h4M14 14h4" />
-    </svg>
-  );
-}
 
 export function TeacherIdCardPanel() {
   const { t } = useLocale();
@@ -34,6 +16,9 @@ export function TeacherIdCardPanel() {
   const [loading, setLoading] = useState(true);
   const [previewBack, setPreviewBack] = useState(false);
   const [modalOpen, setModalOpen] = useState(false);
+  const [savingPng, setSavingPng] = useState(false);
+  const [pngError, setPngError] = useState("");
+  const stageRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     void getMyTeacherIdCard()
@@ -64,39 +49,56 @@ export function TeacherIdCardPanel() {
   if (!card) return null;
 
   const displayId = card.teacherId ?? card.cardCode;
+  const initials = card.name
+    .split(/\s+/)
+    .filter(Boolean)
+    .map((part) => part[0])
+    .join("")
+    .slice(0, 2)
+    .toUpperCase();
 
   return (
-    <div className="tid-page sid-portal">
-      <header className="tid-hero">
-        <div className="tid-hero__main">
-          <div className="tid-hero__brand">
-            <span className="tid-hero__chip">{t("idCardPortal.staffIdChip")}</span>
-            <span className="tid-hero__icon" aria-hidden>
-              <IdCardIcon />
-            </span>
+    <div className="tid-page sid-portal sid-staff">
+      <header className="sid-staff__hero">
+        <div className="sid-staff__who">
+          <div className="sid-staff__avatar" aria-hidden>
+            {card.photoUrl ? (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img src={card.photoUrl} alt="" />
+            ) : (
+              initials
+            )}
           </div>
-          <h2 className="tid-hero__title">{card.name}</h2>
-          <p className="tid-hero__sub">
-            {card.roleLabel}
-            {card.homeroom ? ` · ${card.homeroom}` : ""} ·{" "}
-            {t("idCardPortal.validThrough", { date: card.validThrough })}
-          </p>
-        </div>
-        <div className="tid-hero__stats">
-          <div className="tid-stat">
-            <span className="tid-stat__value">{displayId}</span>
-            <span className="tid-stat__label">{t("idCardPortal.staffIdLabel")}</span>
-          </div>
-          <div className="tid-stat">
-            <span className="tid-stat__value">{card.cardCode}</span>
-            <span className="tid-stat__label">{t("idCardPortal.cardCode")}</span>
-          </div>
-          <div className="tid-stat">
-            <span className="tid-stat__value">{card.academicYear}</span>
-            <span className="tid-stat__label">{t("idCardPortal.academicYear")}</span>
+          <div className="sid-staff__identity">
+            <p className="sid-staff__eyebrow">{t("idCardPortal.staffIdChip")}</p>
+            <h2 className="sid-staff__name">{card.name}</h2>
+            <p className="sid-staff__sub">
+              {[
+                card.homeroom,
+                t("idCardPortal.validThrough", { date: card.validThrough }),
+              ]
+                .filter(Boolean)
+                .join(" · ")}
+            </p>
           </div>
         </div>
+        <span className="sid-staff__role">{card.roleLabel}</span>
       </header>
+
+      <section className="sid-staff__facts" aria-label={t("idCardPortal.staffIdLabel")}>
+        <article>
+          <strong>{displayId}</strong>
+          <span>{t("idCardPortal.staffIdLabel")}</span>
+        </article>
+        <article>
+          <strong>{card.cardCode}</strong>
+          <span>{t("idCardPortal.cardCode")}</span>
+        </article>
+        <article>
+          <strong>{card.academicYear}</strong>
+          <span>{t("idCardPortal.academicYear")}</span>
+        </article>
+      </section>
 
       <TeacherIdPhotoUpload
         photoUrl={card.photoUrl}
@@ -158,14 +160,17 @@ export function TeacherIdCardPanel() {
         </article>
       </div>
 
-      <section className="tid-card tid-card--actions no-print">
-        <div className="tid-card__head">
+      <section className="tid-card tid-card--preview">
+        <div className="sid-staff__preview-head">
           <div>
-            <h3 className="tid-card__title">{t("idCardPortal.cardOptions")}</h3>
-            <p className="tid-card__sub">{t("idCardPortal.cardOptionsSub")}</p>
+            <h3 className="tid-card__title">{t("idCardPortal.yourStaffId")}</h3>
+            <p className="tid-card__sub">{t("idCardPortal.staffIdSub")}</p>
           </div>
+          <span className="tid-card__badge">
+            {previewBack ? t("idCardPortal.frontBack") : t("idCardPortal.frontOnly")}
+          </span>
         </div>
-        <div className="tid-actions">
+        <div className="sid-staff__toolbar no-print">
           <label className="tid-toggle">
             <input
               type="checkbox"
@@ -185,6 +190,22 @@ export function TeacherIdCardPanel() {
             </button>
             <button
               type="button"
+              className="tid-btn tid-btn--ghost"
+              disabled={savingPng}
+              onClick={() => {
+                const stage = stageRef.current;
+                if (!stage) return;
+                setSavingPng(true);
+                setPngError("");
+                void downloadIdCardsPng(stage, card.name)
+                  .catch(() => setPngError(t("idCardPortal.pngFailed")))
+                  .finally(() => setSavingPng(false));
+              }}
+            >
+              {savingPng ? t("idCardPortal.savingPng") : t("idCardPortal.downloadPng")}
+            </button>
+            <button
+              type="button"
               className="tid-btn tid-btn--primary"
               onClick={() =>
                 window.open("/print/teacher-id-card?me=1&duplex=1", "_blank")
@@ -194,19 +215,8 @@ export function TeacherIdCardPanel() {
             </button>
           </div>
         </div>
-      </section>
-
-      <section className="tid-card tid-card--preview">
-        <div className="tid-card__head">
-          <div>
-            <h3 className="tid-card__title">{t("idCardPortal.yourStaffId")}</h3>
-            <p className="tid-card__sub">{t("idCardPortal.staffIdSub")}</p>
-          </div>
-          <span className="tid-card__badge">
-            {previewBack ? t("idCardPortal.frontBack") : t("idCardPortal.frontOnly")}
-          </span>
-        </div>
-        <div className="tid-preview-stage sid-portal__stage">
+        {pngError ? <p className="tid-alert tid-alert--error">{pngError}</p> : null}
+        <div className="tid-preview-stage sid-portal__stage" ref={stageRef}>
           <TeacherIdCardView
             card={card}
             showBack={previewBack}

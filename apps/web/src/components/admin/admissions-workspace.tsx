@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useClientSnapshot } from "@/lib/use-client-snapshot";
 import { DashIcon } from "@/components/dashboard/dash-icons";
+import { AdmissionAssignDrawer } from "@/components/admin/admission-assign-drawer";
 import { AdmissionRegisterDrawer } from "@/components/admin/admission-register-drawer";
 import { AppConfirmDialog } from "@/components/ui/app-confirm-dialog";
 import { AppToast } from "@/components/ui/app-toast";
@@ -100,6 +101,7 @@ export function AdmissionsWorkspace() {
   const [error, setError] = useState("");
   const [toast, setToast] = useState("");
   const [showRegister, setShowRegister] = useState(false);
+  const [assigning, setAssigning] = useState<AdmissionApplication | null>(null);
 
   const [ruleLabel, setRuleLabel] = useState("");
   const [ruleMin, setRuleMin] = useState("70");
@@ -738,6 +740,16 @@ export function AdmissionsWorkspace() {
                               {t("admissionsUi.enroll")}
                             </button>
                           ) : null}
+                          {a.status !== "ENROLLED" && a.status !== "REJECTED" ? (
+                            <button
+                              type="button"
+                              className="adm-v2__action adm-v2__action--primary"
+                              disabled={busy}
+                              onClick={() => setAssigning(a)}
+                            >
+                              {t("admissionsUi.edit")}
+                            </button>
+                          ) : null}
                           {a.status !== "ENROLLED" ? (
                             <button
                               type="button"
@@ -921,6 +933,20 @@ export function AdmissionsWorkspace() {
             + {t("admissionsUi.registerApplicant")}
           </button>
         </div>
+      ) : null}
+
+      {assigning ? (
+        <AdmissionAssignDrawer
+          application={assigning}
+          grades={grades}
+          onClose={() => setAssigning(null)}
+          onSaved={() => {
+            const name = applicantName(assigning);
+            setAssigning(null);
+            setToast(t("admissionsUi.saveChanges"));
+            void loadData(cycleId);
+          }}
+        />
       ) : null}
 
       {showRegister && activeCycle ? (

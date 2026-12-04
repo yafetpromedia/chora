@@ -13,6 +13,7 @@ import type { GradeWithSections } from "@/lib/api";
 import { listTeachers, type TeacherRecord } from "@/lib/teachers";
 import {
   createClassSubject,
+  createSubject,
   deleteClassSubject,
   getOrEnsureCurrentAcademicYear,
   listClassSubjects,
@@ -24,6 +25,7 @@ import {
   type Subject,
 } from "@/lib/results";
 import { AUTH_ROLE_KEY, AUTH_TOKEN_KEY, isSchoolWorkspaceRole } from "@/lib/auth";
+import { suggestSubjectCode } from "@/lib/subject-label";
 import { useLocale } from "@/components/i18n/locale-provider";
 
 type AssignView = "class" | "teacher";
@@ -59,6 +61,7 @@ export function SubjectAssignmentContent() {
   const [highlightTeacherId, setHighlightTeacherId] = useState("");
   const [academicYearId, setAcademicYearId] = useState("");
   const [addSubjectId, setAddSubjectId] = useState("");
+  const [newSubjectName, setNewSubjectName] = useState("");
   const [removeTarget, setRemoveTarget] = useState<{
     id: string;
     subjectName: string;
@@ -246,8 +249,12 @@ export function SubjectAssignmentContent() {
   }
 
   async function onAddSubject() {
-    if (!gradeId || !addSubjectId) {
-      setError(t("subjectAssignUi.selectClassSubject"));
+    const typedName = newSubjectName.trim();
+    const pickedId = unassignedSubjects.some((subject) => subject.id === addSubjectId)
+      ? addSubjectId
+      : (unassignedSubjects[0]?.id ?? "");
+    if (!gradeId || (!typedName && !pickedId)) {
+      setError(t("subjectAssignUi.subjectNameRequired"));
       return;
     }
     let yearId = academicYearId;
@@ -267,19 +274,49 @@ export function SubjectAssignmentContent() {
     }
     setError("");
     setSaved("");
+    setBusyId("add");
     try {
+      let subjectId = pickedId;
+      if (typedName) {
+        const existing = subjects.find(
+          (subject) => subject.name.trim().toLowerCase() === typedName.toLowerCase(),
+        );
+        if (existing) {
+          subjectId = existing.id;
+        } else {
+          const used = new Set(subjects.map((subject) => subject.code.toUpperCase()));
+          let code = (suggestSubjectCode(typedName) || typedName.slice(0, 6)).toUpperCase();
+          let n = 2;
+          while (used.has(code)) {
+            code = `${code.replace(/\d+$/, "")}${n}`.slice(0, 12);
+            n += 1;
+          }
+          const created = await createSubject({ name: typedName, code });
+          setSubjects((prev) =>
+            [...prev, created].sort((a, b) => a.name.localeCompare(b.name)),
+          );
+          subjectId = created.id;
+        }
+      }
+      if (assignedSubjectIds.has(subjectId)) {
+        setError(t("subjectAssignUi.alreadyOnClass"));
+        return;
+      }
       await createClassSubject({
-        subjectId: addSubjectId,
+        subjectId,
         academicYearId: yearId,
         gradeId,
         sectionId: sectionId || undefined,
       });
+      setNewSubjectName("");
       setSaved(t("subjectAssignUi.subjectAdded"));
       await loadAssignments();
       const all = await listClassSubjects(yearId);
       setAllClassSubjects(all);
     } catch (err) {
       setError(err instanceof Error ? err.message : t("subjectAssignUi.addFailed"));
+    } finally {
+      setBusyId("");
     }
   }
 
@@ -691,25 +728,32 @@ export function SubjectAssignmentContent() {
                           ) : null}
                         </div>
 
-                        <label className="sub-assign__field">
+                        <div className="sub-assign__field">
                           <span className="sub-assign__field-label">
                             {t("subjectAssignUi.perWeek")}
                           </span>
-                          <select
-                            className="sub-assign__select sub-assign__select--compact"
-                            value={String(row.weeklySessions ?? 1)}
-                            onChange={(e) =>
-                              void onWeeklySessionsChange(
-                                row.id,
-                                Number.parseInt(e.target.value, 10),
-                              )
-                            }
+                          <div
+                            className="sub-assign__days"
+                            role="group"
                             aria-label={`${t("subjectAssignUi.perWeek")} ${row.subject.name}`}
                           >
-                            <option value="1">1×</option>
-                            <option value="2">2×</option>
-                          </select>
-                        </label>
+                            {[1, 2, 3, 4, 5].map((days) => {
+                              const selected = (row.weeklySessions ?? 1) === days;
+                              return (
+                                <button
+                                  key={days}
+                                  type="button"
+                                  className={`sub-assign__day${selected ? " sub-assign__day--on" : ""}`}
+                                  disabled={busyId === row.id}
+                                  aria-pressed={selected}
+                                  onClick={() => void onWeeklySessionsChange(row.id, days)}
+                                >
+                                  {days}
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </div>
 
                         <div className="sub-assign__remove-cell">
                           <button
@@ -737,30 +781,50 @@ export function SubjectAssignmentContent() {
             )}
           </div>
 
-          {view === "class" &&
-          readyToView &&
-          !loading &&
-          unassignedSubjects.length > 0 ? (
+          {view === "class" && readyToView && !loading ? (
             <footer className="sub-assign__add">
+              {unassignedSubjects.length > 0 ? (
+                <label className="sub-assign__control sub-assign__control--grow">
+                  <span>{t("subjectAssignUi.addSubject")}</span>
+                  <select
+                    value={unassignedSubjects.some((s) => s.id === addSubjectId) ? addSubjectId : unassignedSubjects[0].id}
+                    onChange={(e) => setAddSubjectId(e.target.value)}
+                    disabled={Boolean(newSubjectName.trim()) || busyId === "add"}
+                  >
+                    {unassignedSubjects.map((s) => (
+                      <option key={s.id} value={s.id}>
+                        {s.name} ({s.code})
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              ) : null}
               <label className="sub-assign__control sub-assign__control--grow">
-                <span>{t("subjectAssignUi.addSubject")}</span>
-                <select
-                  value={addSubjectId}
-                  onChange={(e) => setAddSubjectId(e.target.value)}
-                >
-                  {unassignedSubjects.map((s) => (
-                    <option key={s.id} value={s.id}>
-                      {s.name} ({s.code})
-                    </option>
-                  ))}
-                </select>
+                <span>
+                  {unassignedSubjects.length > 0
+                    ? t("subjectAssignUi.newSubject")
+                    : t("subjectAssignUi.addSubject")}
+                </span>
+                <input
+                  value={newSubjectName}
+                  onChange={(e) => setNewSubjectName(e.target.value)}
+                  placeholder={t("subjectAssignUi.newSubjectPh")}
+                  disabled={busyId === "add"}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") {
+                      e.preventDefault();
+                      void onAddSubject();
+                    }
+                  }}
+                />
               </label>
               <button
                 type="button"
                 className="sub-assign__add-btn"
+                disabled={busyId === "add"}
                 onClick={() => void onAddSubject()}
               >
-                {t("subjectAssignUi.addToClass")}
+                {busyId === "add" ? t("common.saving") : t("subjectAssignUi.addToClass")}
               </button>
             </footer>
           ) : null}

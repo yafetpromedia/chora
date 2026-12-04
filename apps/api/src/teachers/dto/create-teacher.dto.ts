@@ -6,11 +6,24 @@ import {
   IsOptional,
   IsString,
   MinLength,
+  ValidateIf,
 } from 'class-validator';
 
 export class CreateTeacherDto {
+  @IsOptional()
+  @ValidateIf((_, value) => typeof value === 'string' && value.trim() !== '')
   @IsEmail()
-  email!: string;
+  email?: string;
+
+  @IsOptional()
+  @IsString()
+  @MinLength(3)
+  username?: string;
+
+  @IsOptional()
+  @IsString()
+  @MinLength(1)
+  staffId?: string;
 
   @IsString()
   @MinLength(1)
@@ -28,6 +41,10 @@ export class CreateTeacherDto {
   /** Role template slug, e.g. homeroom_teacher, registrar, finance_officer */
   @IsString()
   roleTemplateSlug!: string;
+
+  @IsOptional()
+  @IsString()
+  fayedaVerificationToken?: string;
 
   @IsOptional()
   @IsString()

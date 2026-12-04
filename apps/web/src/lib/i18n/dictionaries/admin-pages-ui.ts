@@ -327,6 +327,10 @@ export const adminExamDetailUiEn = {
   startAria: "Start",
   endAria: "End",
   addSubject: "+ Add subject",
+  fillRest: "Schedule the rest",
+  fillRestDone: "Remaining subjects are placed on the exam days. Save the schedule to keep them.",
+  fillRestNone: "Add an exam day first, then schedule the rest.",
+  fillRestEmpty: "Every class subject is already on this schedule.",
 };
 
 export const adminExamDetailUiAm = {
@@ -367,6 +371,10 @@ export const adminExamDetailUiAm = {
   startAria: "ጀምር",
   endAria: "አብቅ",
   addSubject: "+ ትምህርት ጨምር",
+  fillRest: "የቀረውን መድብ",
+  fillRestDone: "የቀሩ ትምህርቶች በፈተና ቀናት ተቀምጠዋል። ለማቆየት መርሐግብሩን ያስቀምጡ።",
+  fillRestNone: "መጀመሪያ የፈተና ቀን ያክሉ፣ ከዚያ የቀረውን ይመድቡ።",
+  fillRestEmpty: "የክፍል ትምህርቶች ሁሉ በዚህ መርሐግብር ላይ አሉ።",
 };
 
 export const adminTemplatesUiEn = {
@@ -558,7 +566,7 @@ export const adminPromotionUiEn = {
   promotionFailed: "Promotion failed",
   syncSuccess: "Synced {count} enrollments for {year}.",
   confirmPromote:
-    "Promote all students per the mapping below? This updates active grade/section and creates enrollment history. Continue?",
+    "Save these next-year places? Students stay in this year's class until they pay the registration fee. Continue?",
   sectionBefore: "Before you promote",
   syncBtn: "Sync enrollments for current year",
   closingYear: "Closing year",
@@ -570,7 +578,38 @@ export const adminPromotionUiEn = {
   thPromoteTo: "Promote to",
   graduateLeave: "Graduate / leave",
   promoting: "Promoting…",
-  runPromotion: "Run promotion",
+  runPromotion: "Save next-year places",
+  placeTitle: "Section placement",
+  placeLead:
+    "This only reserves a place. A student moves up after the registration fee for the new year is paid. Balance uses last year's mark and mixes girls and boys. You can still change one student or exchange two.",
+  balanceByMark: "Balance by mark",
+  keepSection: "Keep section letter",
+  exchange: "Exchange",
+  exchangeHint: "Tick two students, then exchange their sections.",
+  mark: "Mark",
+  sex: "Sex",
+  fromSection: "Was",
+  newSection: "New section",
+  unassigned: "Unassigned",
+  noMark: "No mark",
+  noSections: "This grade has no sections yet. Add them in setup, or leave students unassigned.",
+  noStudents: "No students in this grade.",
+  loadingRoster: "Loading class lists…",
+  registrationTitle: "Registration",
+  registrationLead:
+    "When the registration fee is paid, register the student into the saved place. If they are not coming back, print a leaving transcript.",
+  currentClass: "This year",
+  nextClass: "Next year",
+  fee: "Registration fee",
+  feePaid: "Paid",
+  feeUnpaid: "Not paid",
+  feePartial: "Part paid",
+  feeNone: "Not assigned",
+  registerStudent: "Register",
+  leavingPaper: "Leaving paper",
+  noAwaiting: "No students are waiting to register for this year.",
+  registered: "Registered",
+  leftSchool: "Marked as left. The transcript is ready to print.",
 };
 
 export const adminPromotionUiAm = {
@@ -580,7 +619,7 @@ export const adminPromotionUiAm = {
   promotionFailed: "ደረጃ ማሳደግ አልተሳካም",
   syncSuccess: "ለ{year} {count} ቅጥር ተመሳሰሉ።",
   confirmPromote:
-    "በታች ካለው ምድብ ጠቅላላ ተማሪዎች ይደረጉ? ንቁ ክፍል/ክፍለ ክፍል ይቀየራል። ይቀጥሉ?",
+    "የሚቀጥለው ዓመት ቦታ ይቀመጥ? ተማሪዎች የምዝገባ ክፍያ እስኪከፍሉ በዚህ ዓመት ክፍል ይቆያሉ። ይቀጥሉ?",
   sectionBefore: "ከመድረስ በፊት",
   syncBtn: "ለአሁኑ ዓመት ቅጥሮችን አመሳስል",
   closingYear: "የሚያበቃ ዓመት",
@@ -592,7 +631,38 @@ export const adminPromotionUiAm = {
   thPromoteTo: "ወደ ይደረጉ",
   graduateLeave: "ያልቁ / ይውጡ",
   promoting: "በማሳደግ ላይ…",
-  runPromotion: "ደረጃ ማሳደግ አሂድ",
+  runPromotion: "የሚቀጥለው ዓመት ቦታ አስቀምጥ",
+  placeTitle: "የክፍለ ክፍል ምደባ",
+  placeLead:
+    "ይህ ቦታ ብቻ ያስቀምጣል። ተማሪ የአዲሱ ዓመት የምዝገባ ክፍያ ከከፈለ በኋላ ይዘልቃል። ሚዛኑ ያለፈውን ዓመት ውጤት ይጠቀማል እና ወንድና ሴት ይቀላቅላል። አንድ ተማሪ መቀየር ወይም ሁለት መለዋወጥ ይቻላል።",
+  balanceByMark: "በውጤት ሚዛን",
+  keepSection: "የክፍለ ክፍል ፊደል ጠብቅ",
+  exchange: "ለዋውጥ",
+  exchangeHint: "ሁለት ተማሪዎችን ምልክት አድርገው ክፍለ ክፍላቸውን ይለዋወጡ።",
+  mark: "ውጤት",
+  sex: "ጾታ",
+  fromSection: "ነበር",
+  newSection: "አዲስ ክፍለ ክፍል",
+  unassigned: "ያልተመደበ",
+  noMark: "ውጤት የለም",
+  noSections: "ይህ ክፍል ክፍለ ክፍል የለውም። በማዋቀር ይጨምሩ ወይም ያልተመደበ ይተው።",
+  noStudents: "በዚህ ክፍል ተማሪ የለም።",
+  loadingRoster: "የክፍል ዝርዝር በመጫን ላይ…",
+  registrationTitle: "ምዝገባ",
+  registrationLead:
+    "የምዝገባ ክፍያ ሲከፈል ተማሪውን ወደተቀመጠው ቦታ ይመዝግቡ። ካልተመለሱ የመልቀቂያ ትራንስክሪፕት ያትሙ።",
+  currentClass: "ይህ ዓመት",
+  nextClass: "የሚቀጥለው ዓመት",
+  fee: "የምዝገባ ክፍያ",
+  feePaid: "ተከፍሏል",
+  feeUnpaid: "አልተከፈለም",
+  feePartial: "በከፊል",
+  feeNone: "አልተመደበም",
+  registerStudent: "መዝግብ",
+  leavingPaper: "የመልቀቂያ ወረቀት",
+  noAwaiting: "ለዚህ ዓመት ምዝገባ የሚጠብቅ ተማሪ የለም።",
+  registered: "ተመዝግቧል",
+  leftSchool: "እንደወጣ ተመዝግቧል። ትራንስክሪፕቱ ለህትመት ዝግጁ ነው።",
 };
 
 /** School onboarding wizard (admin/setup). */

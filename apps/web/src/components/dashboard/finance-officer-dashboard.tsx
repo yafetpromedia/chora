@@ -3,12 +3,11 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { useLocale } from "@/components/i18n/locale-provider";
-import { listStudents } from "@/lib/school-setup";
 import { getFinanceAnalytics, type FinanceAnalytics } from "@/lib/finance";
 import { EtbAmount } from "@/components/billing/etb-amount";
 import type { AdminDayOverview } from "@/lib/dashboard-day";
+import { CollectionAreaChart } from "@/components/finance/fee-charts";
 import {
-  BarChart,
   FinanceRing,
   StaffDashboardShell,
   StaffKpiGrid,
@@ -23,12 +22,11 @@ type Props = {
 };
 
 export function FinanceOfficerDashboard({ error }: Props) {
-  const { t } = useLocale();
+  const { t, locale } = useLocale();
   const [loading, setLoading] = useState(true);
   const [schoolName, setSchoolName] = useState(BRAND_NAME);
   const [adminDay, setAdminDay] = useState<AdminDayOverview | null>(null);
   const [finance, setFinance] = useState<FinanceAnalytics | null>(null);
-  const [studentCount, setStudentCount] = useState(0);
 
   useEffect(() => {
     const load = async () => {
@@ -37,12 +35,8 @@ export function FinanceOfficerDashboard({ error }: Props) {
         setSchoolName(base.schoolName);
         setAdminDay(base.adminDay);
 
-        const [financeData, students] = await Promise.all([
-          getFinanceAnalytics().catch(() => null),
-          listStudents().catch(() => []),
-        ]);
+        const financeData = await getFinanceAnalytics().catch(() => null);
         if (financeData) setFinance(financeData);
-        setStudentCount(students.length);
       } finally {
         setLoading(false);
       }
@@ -165,29 +159,23 @@ export function FinanceOfficerDashboard({ error }: Props) {
               <article className="da-card da-card--span2">
                 <header className="da-card__head">
                   <div>
-                    <h2 className="da-card__title">{t("staffDash.paymentStatus")}</h2>
-                    <p className="da-card__sub">{t("staffDash.studentsOnRoll", { count: studentCount })}</p>
+                    <h2 className="da-card__title">{t("adminFinanceUi.dashTrend")}</h2>
+                    <p className="da-card__sub">{t("adminFinanceUi.dashTrendSub")}</p>
                   </div>
                 </header>
-                <BarChart
-                  rows={[
-                    {
-                      label: t("staffDash.fullyPaid"),
-                      value: finance.paidStudents,
-                      color: "var(--brand-teal-dark)",
-                    },
-                    {
-                      label: t("adminDash.outstanding"),
-                      value: finance.unpaidStudents,
-                      color: "#f59e0b",
-                    },
-                    {
-                      label: t("staffDash.overdueFees"),
-                      value: finance.overdueFeesCount,
-                      color: "#ef4444",
-                    },
-                  ]}
-                  emptyText={t("staffDash.noFeeData")}
+                <CollectionAreaChart
+                  points={(finance.monthlyCollections ?? []).map((row) => {
+                    const [year, month] = row.month.split("-").map(Number);
+                    return {
+                      label: new Date(year, (month || 1) - 1, 1).toLocaleDateString(
+                        locale === "am" ? "am-ET" : undefined,
+                        { month: "short" },
+                      ),
+                      value: row.collectedCents / 100,
+                    };
+                  })}
+                  ariaLabel={t("adminFinanceUi.dashTrend")}
+                  emptyText={t("adminFinanceUi.dashEmptyTrend")}
                 />
               </article>
             </div>

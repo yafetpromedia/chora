@@ -277,6 +277,59 @@
 
 /* ── Camera ───────────────────────────────────────────── */
 
+.scan-tools {
+  position: absolute;
+  left: 0.65rem;
+  right: 0.65rem;
+  bottom: 0.65rem;
+  z-index: 6;
+  display: flex;
+  align-items: center;
+  gap: 0.55rem;
+  padding: 0.45rem 0.55rem;
+  border-radius: 0.8rem;
+  background: rgba(15, 23, 42, 0.72);
+  color: #fff;
+  backdrop-filter: blur(8px);
+}
+
+.scan-tools__zoom {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  flex: 1;
+  min-width: 0;
+  font-size: 0.72rem;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.scan-tools__zoom input {
+  flex: 1;
+  min-width: 0;
+  accent-color: #5eead4;
+}
+
+.scan-tools__flash {
+  flex: none;
+  min-height: 2rem;
+  padding: 0.3rem 0.7rem;
+  border: 0;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.16);
+  color: #fff;
+  font-family: inherit;
+  font-size: 0.75rem;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.scan-tools__flash.is-on {
+  background: #fde68a;
+  color: #78350f;
+}
+
 .id-lookup__camera {
   position: relative;
   min-height: 280px;

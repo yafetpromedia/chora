@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { IdCardPngButton } from "@/components/id-cards/id-card-png-button";
 import { TeacherIdCardView } from "@/components/teacher/teacher-id-card";
 import type { TeacherIdCardVariant } from "@/components/teacher/teacher-id-card";
 import {
@@ -123,6 +124,17 @@ export function TeacherIdCardModal({
           >
             {t("studentIdCardModalUi.printPdf")}
           </button>
+          {card ? (
+            <IdCardPngButton
+              name={card.name}
+              label={t("idCardPortal.downloadPng")}
+              busyLabel={t("idCardPortal.savingPng")}
+              onError={() => setError(t("idCardPortal.pngFailed"))}
+              renderCard={() => (
+                <TeacherIdCardView card={card} variant="standard" showBack />
+              )}
+            />
+          ) : null}
           <span className="sid-modal__download-hint">
             {t("studentIdCardModalUi.printHintPrefix")}
             <strong>{t("studentIdCardModalUi.printHintBg")}</strong>

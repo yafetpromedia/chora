@@ -1,9 +1,9 @@
 import { Module } from '@nestjs/common';
-import { FayedaController } from './fayeda.controller';
+import { FayedaController, FayedaSignupController } from './fayeda.controller';
 import { FayedaService } from './fayeda.service';
 
 @Module({
-  controllers: [FayedaController],
+  controllers: [FayedaController, FayedaSignupController],
   providers: [FayedaService],
   exports: [FayedaService],
 })

@@ -7,6 +7,8 @@ export const admissionRegisterUiEn = {
   sectionApplicant: "Applicant",
   middleName: "Middle name",
   idNumber: "ID number",
+  newApplicantIdHint:
+    "A new applicant has no school ID yet. It is created when you enroll them. Fayeda fills the national ID.",
   gender: "Gender",
   genderUnset: "—",
   dateOfBirth: "Date of birth",
@@ -30,6 +32,8 @@ export const admissionRegisterUiAm = {
   sectionApplicant: "አመልካች",
   middleName: "የአባት ስም",
   idNumber: "መታወቂያ ቁጥር",
+  newApplicantIdHint:
+    "አዲስ አመልካች የትምህርት ቤት መታወቂያ የለውም። ሲመዘገብ ይፈጠራል። የብሔራዊ መታወቂያውን ፋየዳ ይሞላል።",
   gender: "ጾታ",
   genderUnset: "—",
   dateOfBirth: "የትውልድ ቀን",

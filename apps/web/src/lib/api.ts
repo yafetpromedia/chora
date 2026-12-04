@@ -279,6 +279,7 @@ export type RegisterSchoolPayload = {
   phone?: string;
   country?: string;
   curriculumPackageKey?: string;
+  fayedaVerificationToken?: string;
 };
 
 export async function fetchCurriculumPackages() {
@@ -683,6 +684,19 @@ async function refreshAccessToken(): Promise<string | null> {
   return data.accessToken;
 }
 
+async function errorFromResponse(response: Response): Promise<Error> {
+  const data = await readJsonBody<{ message?: string | string[] } | null>(response).catch(
+    () => null,
+  );
+  const msg = Array.isArray(data?.message) ? data.message[0] : data?.message;
+  if (msg) return new Error(msg);
+  if (response.status === 403) return new Error("Not allowed");
+  if (response.status >= 500) {
+    return new Error("The server was unavailable. Try again.");
+  }
+  return new Error(`Request failed: ${response.status}`);
+}
+
 async function readJsonBody<T>(response: Response): Promise<T> {
   const text = await response.text();
   if (!text.trim()) {
@@ -729,20 +743,13 @@ async function authedFetch<T>(
       throw new Error(err instanceof TypeError ? networkErrorMessage() : "API is unavailable");
     }
     if (!retryResponse.ok) {
-      throw new Error(`Request failed: ${retryResponse.status}`);
+      throw await errorFromResponse(retryResponse);
     }
     return readJsonBody<T>(retryResponse);
   }
 
   if (!response.ok) {
-    const data = await readJsonBody<{ message?: string | string[] } | null>(response).catch(
-      () => null,
-    );
-    const msg = Array.isArray(data?.message) ? data.message[0] : data?.message;
-    if (response.status === 403) {
-      throw new Error(msg ?? "Not allowed");
-    }
-    throw new Error(msg ?? `Request failed: ${response.status}`);
+    throw await errorFromResponse(response);
   }
 
   return readJsonBody<T>(response);

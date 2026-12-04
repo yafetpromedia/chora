@@ -8,7 +8,9 @@ import {
   type AdmissionCycle,
   type CreateApplicationPayload,
 } from "@/lib/admissions";
+import { FayedaVerifyPanel } from "@/components/fayeda/fayeda-verify-panel";
 import { useLocale } from "@/components/i18n/locale-provider";
+import type { FayedaVerifiedProfile } from "@/lib/fayeda";
 
 type Props = {
   cycle: AdmissionCycle;
@@ -37,6 +39,7 @@ export function AdmissionRegisterDrawer({ cycle, grades, onClose, onSuccess }: P
   const [notes, setNotes] = useState("");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
+  const [fayedaToken, setFayedaToken] = useState<string | undefined>();
 
   const canSubmit = useMemo(() => {
     return (
@@ -75,6 +78,7 @@ export function AdmissionRegisterDrawer({ cycle, grades, onClose, onSuccess }: P
       if (entranceScore.trim()) body.entranceScore = Number(entranceScore);
       if (interviewScore.trim()) body.interviewScore = Number(interviewScore);
       if (notes.trim()) body.notes = notes.trim();
+      if (fayedaToken) body.fayedaVerificationToken = fayedaToken;
 
       const app = await createAdmissionApplication(body);
       onSuccess(app);
@@ -112,6 +116,19 @@ export function AdmissionRegisterDrawer({ cycle, grades, onClose, onSuccess }: P
         </header>
 
         <form className="adm-drawer__form" onSubmit={handleSubmit}>
+          <FayedaVerifyPanel
+            onVerified={(profile: FayedaVerifiedProfile) => {
+              setFayedaToken(profile.verificationToken);
+              setFirstName(profile.firstName);
+              setMiddleName(profile.middleName ?? "");
+              setLastName(profile.lastName);
+              if (profile.gender) setGender(profile.gender);
+              if (profile.dateOfBirth) setDateOfBirth(profile.dateOfBirth.slice(0, 10));
+              if (profile.phone) setPhone(profile.phone);
+              if (profile.fcn || profile.fan) setIdNumber(profile.fcn || profile.fan);
+            }}
+            onClear={() => setFayedaToken(undefined)}
+          />
           {error ? (
             <div className="adm-alert adm-alert--err" role="alert">
               {error}
@@ -120,6 +137,7 @@ export function AdmissionRegisterDrawer({ cycle, grades, onClose, onSuccess }: P
 
           <section className="adm-form-section">
             <h3>{t("admissionRegisterUi.sectionApplicant")}</h3>
+            <p className="setup-hint">{t("admissionRegisterUi.newApplicantIdHint")}</p>
             <div className="adm-form-grid">
               <label>
                 {t("profile.firstName")}
@@ -133,10 +151,12 @@ export function AdmissionRegisterDrawer({ cycle, grades, onClose, onSuccess }: P
                 {t("admissionRegisterUi.middleName")}
                 <input value={middleName} onChange={(e) => setMiddleName(e.target.value)} />
               </label>
-              <label>
-                {t("admissionRegisterUi.idNumber")}
-                <input value={idNumber} onChange={(e) => setIdNumber(e.target.value)} />
-              </label>
+              {idNumber ? (
+                <label>
+                  {t("studentRegisterUi.fanOrFcn")}
+                  <input value={idNumber} readOnly />
+                </label>
+              ) : null}
               <label>
                 {t("admissionRegisterUi.gender")}
                 <select value={gender} onChange={(e) => setGender(e.target.value as typeof gender)}>

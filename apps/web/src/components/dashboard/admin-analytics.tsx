@@ -5,6 +5,7 @@ import { EtbAmount } from "@/components/billing/etb-amount";
 import type { AdminAnalyticsOverview } from "@/lib/dashboard-analytics";
 import { GradeAttendanceBars } from "@/components/dashboard/staff-dashboard-shared";
 import { useLocale } from "@/components/i18n/locale-provider";
+import { CollectionAreaChart } from "@/components/finance/fee-charts";
 import { DashIcon } from "./dash-icons";
 
 function AttendanceTrendChart({
@@ -141,7 +142,7 @@ type Props = {
 };
 
 export function AdminAnalyticsSection({ analytics, canViewFinance }: Props) {
-  const { t, tn } = useLocale();
+  const { t, tn, locale } = useLocale();
   const today = analytics.attendanceToday;
   const ringPct = today.rate ?? 0;
   const ringDeg = today.marked > 0 ? (ringPct / 100) * 360 : 0;
@@ -203,19 +204,33 @@ export function AdminAnalyticsSection({ analytics, canViewFinance }: Props) {
         </article>
 
         {canViewFinance && analytics.finance ? (
-          <article className="da-card">
+          <article className="da-card da-card--span2">
             <header className="da-card__head">
               <div>
                 <h2 className="da-card__title">{t("adminDash.feeCollection")}</h2>
-                <p className="da-card__sub">
-                  {t("adminDash.collected")} / {t("adminDash.outstanding")}
-                </p>
+                <p className="da-card__sub">{t("adminFinanceUi.dashTrendSub")}</p>
               </div>
               <Link href="/admin/finance" className="da-card__link">
                 {tn("Finance")} <DashIcon name="chevron" className="dash-icon--xs" />
               </Link>
             </header>
-            <FinanceRing finance={analytics.finance} />
+            <div className="fee-dash__admin-split">
+              <FinanceRing finance={analytics.finance} />
+              <CollectionAreaChart
+                points={(analytics.finance.monthlyCollections ?? []).map((row) => {
+                  const [year, month] = row.month.split("-").map(Number);
+                  return {
+                    label: new Date(year, (month || 1) - 1, 1).toLocaleDateString(
+                      locale === "am" ? "am-ET" : undefined,
+                      { month: "short" },
+                    ),
+                    value: row.collectedCents / 100,
+                  };
+                })}
+                ariaLabel={t("adminFinanceUi.dashTrend")}
+                emptyText={t("adminFinanceUi.dashEmptyTrend")}
+              />
+            </div>
           </article>
         ) : null}
 

@@ -530,6 +530,7 @@ export class StudentsService {
         zone: dto.zone?.trim() || null,
         woreda: dto.woreda?.trim() || null,
         phone: dto.phone?.trim() || null,
+        fayedaVerifiedAt: new Date(),
       };
     }
 
@@ -571,10 +572,7 @@ export class StudentsService {
       );
     }
 
-    const idNumber = (dto.idNumber?.trim() || fayedaFields.fcn || '').trim();
-    if (!idNumber) {
-      throw new BadRequestException('ID number is required');
-    }
+    const idNumber = (dto.idNumber?.trim() || fayedaFields.fcn || '').trim() || null;
 
     const dateOfBirth = fayedaFields.dateOfBirth ?? new Date(dto.dateOfBirth);
     if (Number.isNaN(dateOfBirth.getTime())) {

@@ -28,6 +28,19 @@ export type BillingSummaryDto = {
     outstandingUsd: number;
     outstandingEtb: number;
   };
+  monthly: {
+    month: string;
+    invoicedUsd: number;
+    paidUsd: number;
+    invoicedEtb: number;
+    paidEtb: number;
+  }[];
+  mrrByPlan: {
+    plan: string;
+    schools: number;
+    mrrUsd: number;
+    mrrEtb: number;
+  }[];
 };
 
 export type PlatformUsageRowDto = {
@@ -70,31 +83,98 @@ export class PlatformBillingService {
   ) {}
 
   async getBillingSummary(): Promise<BillingSummaryDto> {
-    const [catalog, subscriptions, invoiceGroups] = await Promise.all([
-      this.planCatalog.findAll(),
-      this.prisma.subscription.findMany({
-        where: { isActive: true, plan: { not: Plan.TRIAL } },
-      }),
-      this.prisma.platformInvoice.groupBy({
-        by: ['status'],
-        _count: { _all: true },
-        _sum: { amountUsd: true, amountEtb: true },
-      }),
-    ]);
-
-    const priceByPlan = new Map(catalog.map((p) => [p.plan, p]));
-    let mrrUsd = 0;
-    let mrrEtb = 0;
-    for (const sub of subscriptions) {
-      const row = priceByPlan.get(sub.plan);
-      if (row) {
-        mrrUsd += row.usdMonthly;
-        mrrEtb += row.etbMonthly;
-      }
+    const now = new Date();
+    const trendStart = new Date(now.getFullYear(), now.getMonth() - 5, 1);
+    const monthKeys: string[] = [];
+    for (let i = 5; i >= 0; i -= 1) {
+      const d = new Date(now.getFullYear(), now.getMonth() - i, 1);
+      monthKeys.push(
+        `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`,
+      );
     }
 
-    const allSubs = await this.prisma.subscription.findMany();
-    const trialSchools = allSubs.filter((s) => s.plan === Plan.TRIAL).length;
+    const [catalog, subscriptions, invoiceGroups, recentInvoices] =
+      await Promise.all([
+        this.planCatalog.findAll(),
+        this.prisma.subscription.findMany(),
+        this.prisma.platformInvoice.groupBy({
+          by: ['status'],
+          _count: { _all: true },
+          _sum: { amountUsd: true, amountEtb: true },
+        }),
+        this.prisma.platformInvoice.findMany({
+          where: {
+            issuedAt: { gte: trendStart },
+            status: { not: PlatformInvoiceStatus.VOID },
+          },
+          select: {
+            issuedAt: true,
+            status: true,
+            amountUsd: true,
+            amountEtb: true,
+          },
+        }),
+      ]);
+
+    const priceByPlan = new Map(catalog.map((p) => [p.plan, p]));
+    const planOrder = [
+      Plan.TRIAL,
+      Plan.STARTER,
+      Plan.PROFESSIONAL,
+      Plan.ENTERPRISE,
+    ] as const;
+    const mrrByPlan = planOrder.map((plan) => ({
+      plan,
+      schools: 0,
+      mrrUsd: 0,
+      mrrEtb: 0,
+    }));
+    const mrrByPlanMap = new Map(mrrByPlan.map((row) => [row.plan, row]));
+    let mrrUsd = 0;
+    let mrrEtb = 0;
+    let paidSchools = 0;
+    for (const sub of subscriptions) {
+      if (!sub.isActive || sub.plan === Plan.TRIAL) continue;
+      paidSchools += 1;
+      const price = priceByPlan.get(sub.plan);
+      const bucket = mrrByPlanMap.get(sub.plan);
+      if (bucket) bucket.schools += 1;
+      if (price) {
+        mrrUsd += price.usdMonthly;
+        mrrEtb += price.etbMonthly;
+        if (bucket) {
+          bucket.mrrUsd += price.usdMonthly;
+          bucket.mrrEtb += price.etbMonthly;
+        }
+      }
+    }
+    for (const sub of subscriptions) {
+      if (!sub.isActive || sub.plan !== Plan.TRIAL) continue;
+      const bucket = mrrByPlanMap.get(Plan.TRIAL);
+      if (bucket) bucket.schools += 1;
+    }
+
+    const trialSchools = subscriptions.filter(
+      (s) => s.plan === Plan.TRIAL,
+    ).length;
+
+    const monthBuckets = new Map(
+      monthKeys.map((key) => [
+        key,
+        { invoicedUsd: 0, paidUsd: 0, invoicedEtb: 0, paidEtb: 0 },
+      ]),
+    );
+    for (const invoice of recentInvoices) {
+      const key = `${invoice.issuedAt.getFullYear()}-${String(invoice.issuedAt.getMonth() + 1).padStart(2, '0')}`;
+      const bucket = monthBuckets.get(key);
+      if (!bucket) continue;
+      bucket.invoicedUsd += invoice.amountUsd;
+      bucket.invoicedEtb += invoice.amountEtb;
+      if (invoice.status === PlatformInvoiceStatus.PAID) {
+        bucket.paidUsd += invoice.amountUsd;
+        bucket.paidEtb += invoice.amountEtb;
+      }
+    }
 
     const counts = {
       total: 0,
@@ -125,13 +205,23 @@ export class PlatformBillingService {
     return {
       mrrUsd,
       mrrEtb,
-      paidSchools: subscriptions.length,
+      paidSchools,
       trialSchools,
       invoices: {
         ...counts,
         outstandingUsd,
         outstandingEtb,
       },
+      monthly: monthKeys.map((month) => ({
+        month,
+        ...(monthBuckets.get(month) ?? {
+          invoicedUsd: 0,
+          paidUsd: 0,
+          invoicedEtb: 0,
+          paidEtb: 0,
+        }),
+      })),
+      mrrByPlan,
     };
   }
 

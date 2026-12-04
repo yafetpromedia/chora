@@ -4,6 +4,7 @@ import { FormEvent, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import { AuthInput } from "@/components/auth/auth-input";
+import { FayedaVerifyPanel } from "@/components/fayeda/fayeda-verify-panel";
 import { AuthSubmitButton } from "@/components/auth/auth-submit-button";
 import {
   RegisterFooterLinks,

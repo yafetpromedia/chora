@@ -33,10 +33,11 @@ export class CreateStudentDto {
   @IsOptional()
   studentId?: string;
 
-  /** National ID number (stored as FCN on profile) */
+  /** National ID number (stored as FCN on profile). Omitted for a new applicant. */
+  @IsOptional()
   @IsString()
   @MinLength(1)
-  idNumber!: string;
+  idNumber?: string;
 
   @IsEnum(Gender)
   gender!: Gender;

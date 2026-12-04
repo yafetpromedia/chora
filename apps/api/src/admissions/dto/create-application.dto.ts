@@ -41,6 +41,10 @@ export class CreateAdmissionApplicationDto {
 
   @IsString()
   @IsOptional()
+  fayedaVerificationToken?: string;
+
+  @IsString()
+  @IsOptional()
   phone?: string;
 
   @IsString()

@@ -4,6 +4,7 @@ import { FormEvent, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useLocale } from "@/components/i18n/locale-provider";
 import { AdminStaffPhotoField } from "@/components/admin/admin-staff-photo-field";
+import { FayedaVerifyPanel } from "@/components/fayeda/fayeda-verify-panel";
 import { DashIcon } from "@/components/dashboard/dash-icons";
 import { AppConfirmDialog } from "@/components/ui/app-confirm-dialog";
 import { AppToast } from "@/components/ui/app-toast";
@@ -175,6 +176,7 @@ export function TeachersWorkspace() {
 
   const [email, setEmail] = useState("");
   const [firstName, setFirstName] = useState("");
+  const [fayedaToken, setFayedaToken] = useState<string | undefined>();
   const [lastName, setLastName] = useState("");
   const [password, setPassword] = useState("");
   const [phone, setPhone] = useState("");
@@ -352,6 +354,7 @@ export function TeachersWorkspace() {
   function resetForm() {
     setEmail("");
     setFirstName("");
+    setFayedaToken(undefined);
     setLastName("");
     setPassword("");
     setPhone("");
@@ -394,8 +397,17 @@ export function TeachersWorkspace() {
     setDrawerOpen(true);
   }
 
-  async function onSubmit(e: FormEvent) {
+  async function onSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
+    const form = e.currentTarget;
+    if (!form.checkValidity()) {
+      const field = form.querySelector<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>(
+        ":invalid",
+      );
+      field?.scrollIntoView({ block: "center", behavior: "smooth" });
+      setError(field?.validationMessage || t("teachersUi.saveFailed"));
+      return;
+    }
     if (hasHomeroom && homeroomNeedsSection && !homeroomSectionId) {
       setError(t("teachersUi.selectHomeroomSection"));
       return;
@@ -427,6 +439,7 @@ export function TeachersWorkspace() {
           roleTemplateSlug,
           homeroomGradeId: homeroomPayload.homeroomGradeId ?? undefined,
           homeroomSectionId: homeroomPayload.homeroomSectionId ?? undefined,
+          fayedaVerificationToken: fayedaToken,
           ...personal,
         });
       }
@@ -765,15 +778,14 @@ export function TeachersWorkspace() {
                     <td className="tch-v2__cell tch-v2__cell--teacher">
                       <div className="tch-v2__teacher">
                         <TeacherAvatar teacher={teacher} />
-                        <div className="tch-v2__teacher-line">
+                        <div className="tch-v2__teacher-copy">
                           <strong className="tch-v2__name">{displayName(teacher)}</strong>
-                          <span className="tch-v2__badge tch-v2__badge--role">
+                          <span className="tch-v2__meta">
                             {roleLabel(teacher, t)}
+                            {teacher.teacherId ? ` · ${teacher.teacherId}` : ""}
                           </span>
-                          {teacher.teacherId ? (
-                            <code className="tch-v2__id" title={teacher.email}>
-                              {teacher.teacherId}
-                            </code>
+                          {teacher.email ? (
+                            <span className="tch-v2__meta tch-v2__meta--mail">{teacher.email}</span>
                           ) : null}
                         </div>
                       </div>
@@ -804,15 +816,15 @@ export function TeachersWorkspace() {
               <article key={teacher.userId} className="tch-v2__card">
                 <header className="tch-v2__card-head">
                   <TeacherAvatar teacher={teacher} />
-                  <div>
+                  <div className="tch-v2__teacher-copy">
                     <strong className="tch-v2__name">{displayName(teacher)}</strong>
-                    <span className="tch-v2__meta">{teacher.email}</span>
-                    {teacher.teacherId ? (
-                      <span className="tch-v2__meta">{teacher.teacherId}</span>
-                    ) : null}
-                    <span className="tch-v2__badge tch-v2__badge--role">
+                    <span className="tch-v2__meta">
                       {roleLabel(teacher, t)}
+                      {teacher.teacherId ? ` · ${teacher.teacherId}` : ""}
                     </span>
+                    {teacher.email ? (
+                      <span className="tch-v2__meta tch-v2__meta--mail">{teacher.email}</span>
+                    ) : null}
                   </div>
                 </header>
                 <div className="tch-v2__card-block">
@@ -877,9 +889,26 @@ export function TeachersWorkspace() {
             <form
               id="tch-teacher-form"
               className="tch-drawer-shell__form"
+              noValidate
               onSubmit={(e) => void onSubmit(e)}
             >
+              {error ? (
+                <p className="tch-drawer-alert" role="alert">
+                  {error}
+                </p>
+              ) : null}
               <div className="tch-drawer-shell__body tch-drawer">
+              {!editTarget ? (
+                <FayedaVerifyPanel
+                  onVerified={(profile) => {
+                    setFayedaToken(profile.verificationToken);
+                    setFirstName(profile.firstName);
+                    setLastName(profile.lastName);
+                    if (profile.phone) setPhone(profile.phone);
+                  }}
+                  onClear={() => setFayedaToken(undefined)}
+                />
+              ) : null}
               <section className="tch-drawer-section">
                 <h3 className="tch-drawer-section__title">{t("teachersUi.sectionAccount")}</h3>
                 <label>

@@ -8,6 +8,7 @@ export type UserProfile = {
     firstName: string;
     lastName: string;
     phone: string | null;
+    photoUrl: string | null;
     role: string;
     externalRef: string | null;
     roleTemplateSlug: string | null;
@@ -36,6 +37,7 @@ export type UpdateProfilePayload = {
   firstName?: string;
   lastName?: string;
   phone?: string;
+  photoUrl?: string;
   newPassword?: string;
   parentsCanViewResults?: boolean;
 };

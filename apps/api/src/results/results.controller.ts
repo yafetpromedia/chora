@@ -45,7 +45,11 @@ import { UpdateTermDto } from './dto/update-term.dto';
 import { UpdateClassSubjectDto } from './dto/update-class-subject.dto';
 import { UpsertResultDto } from './dto/upsert-result.dto';
 import { UpsertTermReportDto } from './dto/upsert-term-report.dto';
-import { ExecutePromotionDto } from './dto/execute-promotion.dto';
+import {
+  ExecutePromotionDto,
+  LeaveStudentDto,
+  RegisterReturningStudentDto,
+} from './dto/execute-promotion.dto';
 import { BulkWorkflowDto } from './dto/bulk-workflow.dto';
 import { SetAssessmentEntryLockDto } from './dto/set-assessment-entry-lock.dto';
 import { WorkflowNotesDto } from './dto/workflow-notes.dto';
@@ -76,6 +80,53 @@ export class ResultsController {
     @Query('fromYearId') fromYearId: string,
   ) {
     return this.promotionService.getPreview(user.schoolId, fromYearId);
+  }
+
+  @Post('promotion/roster')
+  @Roles('admin', 'staff')
+  promotionRoster(
+    @CurrentUser() user: AuthUser,
+    @Body() dto: ExecutePromotionDto,
+  ) {
+    return this.promotionService.getRoster(
+      user.schoolId,
+      dto.fromYearId,
+      dto.mappings,
+    );
+  }
+
+  @Get('promotion/awaiting')
+  @Roles('admin', 'staff')
+  promotionAwaiting(
+    @CurrentUser() user: AuthUser,
+    @Query('yearId') yearId: string,
+  ) {
+    return this.promotionService.listAwaiting(user.schoolId, yearId);
+  }
+
+  @Post('promotion/register')
+  @Roles('admin', 'staff')
+  promotionRegister(
+    @CurrentUser() user: AuthUser,
+    @Body() dto: RegisterReturningStudentDto,
+  ) {
+    return this.promotionService.confirmRegistration(
+      user.schoolId,
+      dto.studentProfileId,
+      dto.academicYearId,
+    );
+  }
+
+  @Post('promotion/leave')
+  @Roles('admin', 'staff')
+  promotionLeave(
+    @CurrentUser() user: AuthUser,
+    @Body() dto: LeaveStudentDto,
+  ) {
+    return this.promotionService.leaveWithoutRegistering(
+      user.schoolId,
+      dto.studentProfileId,
+    );
   }
 
   @Post('promotion/execute')

@@ -12,6 +12,6 @@ export class UpdateClassSubjectDto {
   @IsOptional()
   @IsInt()
   @Min(1)
-  @Max(2)
+  @Max(5)
   weeklySessions?: number;
 }

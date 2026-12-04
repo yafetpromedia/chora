@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
-import { BarChart } from "@/components/dashboard/staff-dashboard-shared";
+import { GroupedColumnChart, MixDonut } from "@/components/finance/fee-charts";
 import { useLocale } from "@/components/i18n/locale-provider";
 import { AppToast } from "@/components/ui/app-toast";
 import {
@@ -13,6 +13,39 @@ import {
   type StaffAttendanceAnalytics,
   type StaffDepartment,
 } from "@/lib/staff-attendance";
+
+function RankList({
+  rows,
+  emptyText,
+  tone = "late",
+}: {
+  rows: { label: string; value: number; suffix: string }[];
+  emptyText: string;
+  tone?: "late" | "alert";
+}) {
+  const max = Math.max(1, ...rows.map((row) => row.value));
+  if (rows.length === 0) return <p className="fee-dash__empty">{emptyText}</p>;
+  return (
+    <ul className="fee-dash__mrr">
+      {rows.map((row, index) => (
+        <li key={`${tone}-${index}`}>
+          <div className="fee-dash__bar-head">
+            <span>{row.label}</span>
+            <strong>
+              {row.value} {row.suffix}
+            </strong>
+          </div>
+          <div className="fee-dash__track">
+            <span
+              className={tone === "alert" ? "sa-rank-fill--alert" : "sa-rank-fill--late"}
+              style={{ width: `${(row.value / max) * 100}%` }}
+            />
+          </div>
+        </li>
+      ))}
+    </ul>
+  );
+}
 
 function monthStart() {
   const d = new Date();
@@ -63,33 +96,33 @@ export function StaffAttendanceAnalyticsPanel() {
 
   const c = data?.counts;
 
-  const lateRows = useMemo(
+  const trendWindow = useMemo(() => {
+    const rows = data?.trend ?? [];
+    const limited = rows.length > 14 ? rows.slice(-14) : rows;
+    return { rows: limited, trimmed: rows.length > 14 };
+  }, [data?.trend]);
+
+  const trendPoints = useMemo(
     () =>
-      (data?.mostLate ?? []).map((u) => ({
-        label: u.name,
-        value: u.lateMinutes,
-        color: "#b45309",
+      trendWindow.rows.map((row) => ({
+        label: String(Number(row.date.slice(8, 10))),
+        a: row.present + row.late + (row.half_day ?? 0) + (row.excused ?? 0),
+        b: row.absent,
       })),
-    [data?.mostLate],
+    [trendWindow.rows],
   );
-  const absentRows = useMemo(
-    () =>
-      (data?.mostAbsent ?? []).map((u) => ({
-        label: u.name,
-        value: u.absent,
-        color: "#b91c1c",
-      })),
-    [data?.mostAbsent],
-  );
-  const trendRows = useMemo(
-    () =>
-      (data?.trend ?? []).map((tRow) => ({
-        label: tRow.date.slice(5),
-        value: tRow.present + tRow.late,
-        color: "var(--brand-teal)",
-      })),
-    [data?.trend],
-  );
+
+  const statusSegments = useMemo(() => {
+    if (!c) return [];
+    return [
+      { key: "present", label: t("staffAttendanceAnalyticsUi.present"), value: c.present, color: "#0f766e" },
+      { key: "late", label: t("staffAttendanceAnalyticsUi.late"), value: c.late, color: "#d97706" },
+      { key: "absent", label: t("staffAttendanceAnalyticsUi.absent"), value: c.absent, color: "#dc2626" },
+      { key: "leave", label: t("staffAttendanceAnalyticsUi.onLeave"), value: c.on_leave, color: "#2563eb" },
+      { key: "half", label: t("staffAttendanceAnalyticsUi.halfDay"), value: c.half_day, color: "#7c3aed" },
+      { key: "excused", label: t("staffAttendanceAnalyticsUi.excused"), value: c.excused, color: "#0d9488" },
+    ].filter((row) => row.value > 0);
+  }, [c, t]);
 
   const statLabels = {
     Rate: t("staffAttendanceAnalyticsUi.rate"),
@@ -224,20 +257,82 @@ export function StaffAttendanceAnalyticsPanel() {
         })}
       </p>
 
-      <div className="sa-analytics-charts">
-        <section className="sa-analytics-chart">
-          <h3>{t("staffAttendanceAnalyticsUi.trendTitle")}</h3>
-          <BarChart rows={trendRows} emptyText={t("staffAttendanceAnalyticsUi.trendEmpty")} />
+      {data ? (
+        <section className="fee-dash" aria-label={t("staffAttendanceAnalyticsUi.title")}>
+          <article className="fee-dash__card fee-dash__card--wide">
+            <header className="fee-dash__head">
+              <div>
+                <h3>{t("staffAttendanceAnalyticsUi.trendTitle")}</h3>
+                <p>
+                  {trendWindow.trimmed
+                    ? t("staffAttendanceAnalyticsUi.trendSubRecent", { count: trendWindow.rows.length })
+                    : t("staffAttendanceAnalyticsUi.trendSub")}
+                </p>
+              </div>
+              <div className="fee-dash__metric">
+                <strong>{data.rate == null ? "—" : `${data.rate}%`}</strong>
+                <span>{t("staffAttendanceAnalyticsUi.rate")}</span>
+              </div>
+            </header>
+            <GroupedColumnChart
+              points={trendPoints}
+              ariaLabel={t("staffAttendanceAnalyticsUi.trendTitle")}
+              emptyText={t("staffAttendanceAnalyticsUi.trendEmpty")}
+              seriesA={t("staffAttendanceAnalyticsUi.cameIn")}
+              seriesB={t("staffAttendanceAnalyticsUi.absent")}
+            />
+          </article>
+
+          <article className="fee-dash__card">
+            <header className="fee-dash__head">
+              <div>
+                <h3>{t("staffAttendanceAnalyticsUi.mixTitle")}</h3>
+                <p>{t("staffAttendanceAnalyticsUi.mixSub")}</p>
+              </div>
+              <div className="fee-dash__metric">
+                <strong>{data.markedRecords}</strong>
+                <span>{t("staffAttendanceAnalyticsUi.marked")}</span>
+              </div>
+            </header>
+            {statusSegments.length === 0 ? (
+              <p className="fee-dash__empty">{t("staffAttendanceAnalyticsUi.trendEmpty")}</p>
+            ) : (
+              <MixDonut
+                segments={statusSegments}
+                center={data.rate == null ? "—" : `${data.rate}%`}
+                caption={t("staffAttendanceAnalyticsUi.rate")}
+              />
+            )}
+          </article>
+
+          <article className="fee-dash__card">
+            <header className="fee-dash__head">
+              <div>
+                <h3>{t("staffAttendanceAnalyticsUi.mostLateTitle")}</h3>
+                <p>{t("staffAttendanceAnalyticsUi.minutesShort")}</p>
+              </div>
+            </header>
+            <RankList
+              rows={(data.mostLate ?? []).map((row) => ({
+                label: row.name,
+                value: row.lateMinutes,
+                suffix: t("staffAttendanceAnalyticsUi.minutesShort"),
+              }))}
+              emptyText={t("staffAttendanceAnalyticsUi.mostLateEmpty")}
+            />
+            <h3 className="sa-rank-title">{t("staffAttendanceAnalyticsUi.mostAbsentTitle")}</h3>
+            <RankList
+              rows={(data.mostAbsent ?? []).map((row) => ({
+                label: row.name,
+                value: row.absent,
+                suffix: t("staffAttendanceAnalyticsUi.daysShort"),
+              }))}
+              emptyText={t("staffAttendanceAnalyticsUi.mostAbsentEmpty")}
+              tone="alert"
+            />
+          </article>
         </section>
-        <section className="sa-analytics-chart">
-          <h3>{t("staffAttendanceAnalyticsUi.mostLateTitle")}</h3>
-          <BarChart rows={lateRows} emptyText={t("staffAttendanceAnalyticsUi.mostLateEmpty")} />
-        </section>
-        <section className="sa-analytics-chart">
-          <h3>{t("staffAttendanceAnalyticsUi.mostAbsentTitle")}</h3>
-          <BarChart rows={absentRows} emptyText={t("staffAttendanceAnalyticsUi.mostAbsentEmpty")} />
-        </section>
-      </div>
+      ) : null}
     </div>
   );
 }

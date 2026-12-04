@@ -21,7 +21,7 @@ function barcodeOptions(variant: BarcodeVariant, encodedLength: number) {
   if (variant === "compact") {
     return { width: dense ? 0.95 : 1.25, height: 28, fontSize: 8 };
   }
-  return { width: dense ? 1.05 : 1.45, height: 34, fontSize: 9 };
+  return { width: dense ? 0.9 : 1.15, height: 20, fontSize: 7 };
 }
 
 export function StudentCardBarcode({

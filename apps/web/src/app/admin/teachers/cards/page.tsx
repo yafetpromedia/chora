@@ -1,9 +1,11 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { DashboardPage } from "@/components/dashboard/dashboard-page";
+import { DashIcon } from "@/components/dashboard/dash-icons";
+import { IdCardPngButton } from "@/components/id-cards/id-card-png-button";
 import { TeacherIdCardView } from "@/components/teacher/teacher-id-card";
 import {
   backfillTeacherCards,
@@ -12,19 +14,28 @@ import {
 } from "@/lib/teacher-cards";
 import { AUTH_ROLE_KEY, AUTH_TOKEN_KEY, isSchoolWorkspaceRole } from "@/lib/auth";
 import { AppToast } from "@/components/ui/app-toast";
-
-const PREVIEW_LIMIT = 8;
+import { useLocale } from "@/components/i18n/locale-provider";
 
 export default function TeacherCardsPage() {
+  const { t, tp, tn } = useLocale();
   const router = useRouter();
   const [cards, setCards] = useState<TeacherIdCard[]>([]);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
-  const [previewBack, setPreviewBack] = useState(true);
+  const [previewBack, setPreviewBack] = useState(false);
+  const [query, setQuery] = useState("");
 
-  const preview = cards.slice(0, PREVIEW_LIMIT);
+  const shown = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    if (!q) return cards;
+    return cards.filter((card) =>
+      [card.name, card.teacherId, card.cardCode, card.roleLabel].some((value) =>
+        (value ?? "").toLowerCase().includes(q),
+      ),
+    );
+  }, [cards, query]);
 
   async function load() {
     setLoading(true);
@@ -32,7 +43,7 @@ export default function TeacherCardsPage() {
     try {
       setCards(await listTeacherIdCards());
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not load cards");
+      setError(err instanceof Error ? err.message : t("adminStaffCardsPageUi.loadFailed"));
     } finally {
       setLoading(false);
     }
@@ -53,7 +64,7 @@ export default function TeacherCardsPage() {
       })
       .catch((err) => {
         if (!cancelled) {
-          setError(err instanceof Error ? err.message : "Could not load cards");
+          setError(err instanceof Error ? err.message : t("adminStaffCardsPageUi.loadFailed"));
         }
       })
       .finally(() => {
@@ -62,89 +73,129 @@ export default function TeacherCardsPage() {
     return () => {
       cancelled = true;
     };
-  }, [router]);
+  }, [router, t]);
 
   async function onBackfill() {
     setBusy(true);
     setMessage("");
     try {
-      const r = await backfillTeacherCards();
+      const result = await backfillTeacherCards();
       setMessage(
-        `Updated ${r.idsUpdated} teacher IDs and ${r.cardsUpdated} card codes.`,
+        t("adminStaffCardsPageUi.updated", {
+          ids: result.idsUpdated,
+          cards: result.cardsUpdated,
+        }),
       );
       await load();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Backfill failed");
+      setError(err instanceof Error ? err.message : t("adminStaffCardsPageUi.backfillFailed"));
     } finally {
       setBusy(false);
     }
   }
 
   return (
-    <DashboardPage role="admin" title="Staff ID cards" eyebrow="Teachers">
+    <DashboardPage role="admin" title={tp("Staff ID cards")}>
       <div className="idcards-page">
         <AppToast message={error} tone="error" onDismiss={() => setError("")} />
         <AppToast message={message} tone="success" onDismiss={() => setMessage("")} />
 
-        <div className="idcards-toolbar">
-          <Link href="/admin/teachers" className="att-btn att-btn--ghost">
-            ← Teachers
-          </Link>
-          <button
-            type="button"
-            className="att-btn att-btn--ghost"
-            disabled={busy}
-            onClick={() => void onBackfill()}
-          >
-            Generate missing staff IDs / cards
-          </button>
-          <button type="button" className="att-btn att-btn--ghost" onClick={() => void load()}>
-            Refresh
-          </button>
-          <label className="sid-modal__toggle">
+        <header className="idcards-head no-print">
+          <div className="idcards-head__main">
+            <Link href="/admin/teachers" className="idcards-back">
+              <DashIcon name="chevron" className="dash-icon--xs" />
+              {tn("Teachers")}
+            </Link>
+            <h2 className="idcards-title">{t("adminStaffCardsPageUi.title")}</h2>
+            <p className="idcards-subtitle">{t("adminStaffCardsPageUi.subtitle")}</p>
+          </div>
+          <div className="idcards-head__aside">
+            <p className="idcards-summary">
+              <span>
+                <strong>{loading ? "—" : shown.length.toLocaleString()}</strong>{" "}
+                {t("adminStaffCardsPageUi.shown")}
+              </span>
+              {!loading && query.trim() && shown.length !== cards.length ? (
+                <span>
+                  <strong>{cards.length.toLocaleString()}</strong>
+                </span>
+              ) : null}
+            </p>
+            <div className="idcards-head__actions">
+              <button
+                type="button"
+                className="idcards-btn idcards-btn--ghost"
+                disabled={busy || loading}
+                onClick={() => void onBackfill()}
+              >
+                {t("adminStaffCardsPageUi.generate")}
+              </button>
+              <Link
+                href="/print/teacher-id-cards"
+                className="idcards-btn idcards-btn--primary"
+                target="_blank"
+              >
+                {t("adminStaffCardsPageUi.print")}
+              </Link>
+            </div>
+          </div>
+        </header>
+
+        <div className="idcards-bar no-print">
+          <label className="idcards-control idcards-control--grow">
+            <span>{t("adminStaffCardsPageUi.search")}</span>
+            <input
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder={t("adminStaffCardsPageUi.searchPlaceholder")}
+            />
+          </label>
+          <label className="idcards-toggle">
             <input
               type="checkbox"
               checked={previewBack}
               onChange={(e) => setPreviewBack(e.target.checked)}
             />
-            Preview back
+            <span>{t("adminStaffCardsPageUi.showCardBack")}</span>
           </label>
-          <Link
-            href="/print/teacher-id-cards"
-            className="att-btn att-btn--primary"
-            target="_blank"
+          <button
+            type="button"
+            className="idcards-btn idcards-btn--ghost"
+            onClick={() => void load()}
+            disabled={loading}
           >
-            Print all…
-          </Link>
+            {t("adminStaffCardsPageUi.refresh")}
+          </button>
         </div>
 
         {loading ? (
-          <p className="setup-hint">Loading staff cards…</p>
-        ) : cards.length === 0 ? (
-          <p className="setup-hint">
-            No staff cards yet. Add teachers, then run &quot;Generate missing staff IDs /
-            cards&quot;.
-          </p>
+          <p className="idcards-status">{t("adminStaffCardsPageUi.loadingCards")}</p>
+        ) : error && cards.length === 0 ? null : cards.length === 0 ? (
+          <p className="idcards-status">{t("adminStaffCardsPageUi.empty")}</p>
+        ) : shown.length === 0 ? (
+          <p className="idcards-status">{t("adminStaffCardsPageUi.emptySearch")}</p>
         ) : (
-          <>
-            <p className="idcards-count-hint">
-              <strong>{cards.length}</strong> staff card{cards.length === 1 ? "" : "s"}.
-              {cards.length > PREVIEW_LIMIT
-                ? ` Showing ${PREVIEW_LIMIT} previews — use Print all for every card.`
-                : null}
-            </p>
-            <div className="idcards-preview-grid">
-              {preview.map((c) => (
+          <div className="idcards-preview-grid">
+            {shown.map((card) => (
+              <div key={card.userId} className="idcards-card">
                 <TeacherIdCardView
-                  key={c.userId}
-                  card={c}
+                  card={card}
                   variant="standard"
                   showBack={previewBack}
                   className={previewBack ? "sid-wrap--print-duplex" : undefined}
                 />
-              ))}
-            </div>
-          </>
+                <IdCardPngButton
+                  name={card.name}
+                  label={t("adminStaffCardsPageUi.downloadPng")}
+                  busyLabel={t("adminStaffCardsPageUi.savingPng")}
+                  onError={() => setError(t("adminStaffCardsPageUi.pngFailed"))}
+                  renderCard={() => (
+                    <TeacherIdCardView card={card} variant="standard" showBack />
+                  )}
+                />
+              </div>
+            ))}
+          </div>
         )}
       </div>
     </DashboardPage>

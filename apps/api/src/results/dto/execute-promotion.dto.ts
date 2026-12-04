@@ -16,6 +16,15 @@ export class GradePromotionMappingDto {
   toGradeId?: string | null;
 }
 
+export class StudentSectionPlacementDto {
+  @IsString()
+  studentProfileId!: string;
+
+  @IsOptional()
+  @IsString()
+  sectionId?: string | null;
+}
+
 export class ExecutePromotionDto {
   @IsString()
   fromYearId!: string;
@@ -31,4 +40,23 @@ export class ExecutePromotionDto {
   @IsOptional()
   @IsBoolean()
   setToYearCurrent?: boolean;
+
+  @IsOptional()
+  @IsArray()
+  @ValidateNested({ each: true })
+  @Type(() => StudentSectionPlacementDto)
+  placements?: StudentSectionPlacementDto[];
+}
+
+export class RegisterReturningStudentDto {
+  @IsString()
+  studentProfileId!: string;
+
+  @IsString()
+  academicYearId!: string;
+}
+
+export class LeaveStudentDto {
+  @IsString()
+  studentProfileId!: string;
 }

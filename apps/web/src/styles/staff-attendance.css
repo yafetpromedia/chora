@@ -918,6 +918,20 @@
   font-weight: 700;
 }
 
+.sa-rank-title {
+  margin: 1.1rem 0 0.35rem;
+  font-size: 0.98rem;
+  color: #0f172a;
+}
+
+.fee-dash__track span.sa-rank-fill--late {
+  background: #d97706;
+}
+
+.fee-dash__track span.sa-rank-fill--alert {
+  background: #dc2626;
+}
+
 
 .sa-my-qr__body {
   display: flex;

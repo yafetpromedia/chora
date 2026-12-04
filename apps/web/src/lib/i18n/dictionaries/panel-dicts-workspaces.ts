@@ -69,6 +69,7 @@ export const staffAttendanceUiEn = {
   recentRecords: "Recent records",
   dayOne: "1 day",
   daysMany: "{count} days",
+  historyLoading: "Loading records…",
   noRecordsTitle: "No records yet",
   noRecordsSub:
     "Check-ins and manual marks for this person will show up here.",

@@ -61,7 +61,7 @@ export function CurrencyToggle({ currency, onChange }: CurrencyToggleProps) {
         onClick={() => onChange("etb")}
         aria-pressed={currency === "etb"}
       >
-        <BirrSymbol size={16} className="bill-currency-toggle__birr" />
+        <BirrSymbol size={16} className="bill-currency-toggle__birr" label={false} />
         {t("planBillingControlsUi.etb")}
       </button>
     </div>

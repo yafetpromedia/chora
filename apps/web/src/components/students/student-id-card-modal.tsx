@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { useLocale } from "@/components/i18n/locale-provider";
+import { IdCardPngButton } from "@/components/id-cards/id-card-png-button";
 import { StudentIdCardView } from "@/components/students/student-id-card";
 import {
   getStudentIdCard,
@@ -110,6 +111,17 @@ export function StudentIdCardModal({
           >
             {t("studentIdCardModalUi.printPdf")}
           </button>
+          {card ? (
+            <IdCardPngButton
+              name={card.name}
+              label={t("idCardPortal.downloadPng")}
+              busyLabel={t("idCardPortal.savingPng")}
+              onError={() => setError(t("idCardPortal.pngFailed"))}
+              renderCard={() => (
+                <StudentIdCardView card={card} variant="standard" showBack />
+              )}
+            />
+          ) : null}
           <span className="sid-modal__download-hint">
             {t("studentIdCardModalUi.printHintPrefix")}
             <strong>{t("studentIdCardModalUi.printHintBg")}</strong>

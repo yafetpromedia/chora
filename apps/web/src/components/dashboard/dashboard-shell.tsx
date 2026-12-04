@@ -368,6 +368,7 @@ export function DashboardShell({ role, children, title, subtitle }: Props) {
   }, [shellReady, pathname, nav, expandedNav]);
 
   function logout() {
+    void apiPost("/auth/logout", {}).catch(() => undefined);
     clearSessionStorage();
     router.push("/login");
   }

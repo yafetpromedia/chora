@@ -1,5 +1,6 @@
 import {
   BadRequestException,
+  ConflictException,
   ForbiddenException,
   Injectable,
   NotFoundException,
@@ -13,7 +14,9 @@ import {
   UserRole,
 } from '@prisma/client';
 import { hashSync } from 'bcrypt';
+import { FayedaService } from '../fayeda/fayeda.service';
 import { UsersService } from '../users/users.service';
+import { isValidUsername, normalizeUsername } from '../users/username.util';
 import { PrismaService } from '../prisma/prisma.service';
 import { CreateTeacherDto } from './dto/create-teacher.dto';
 import { UpdateTeacherDto } from './dto/update-teacher.dto';
@@ -42,6 +45,7 @@ export class TeachersService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly usersService: UsersService,
+    private readonly fayeda: FayedaService,
   ) {}
 
   async list(schoolId: string, group?: 'teachers' | 'staff') {
@@ -140,20 +144,40 @@ export class TeachersService {
     if (!template) {
       throw new BadRequestException('Unknown role template');
     }
+    this.assertManageableRole(template.portalRole);
 
-    const teacherId = await this.allocateTeacherId(schoolId);
+    const verified = dto.fayedaVerificationToken
+      ? this.fayeda.consumeVerificationToken(
+          schoolId,
+          dto.fayedaVerificationToken,
+        )
+      : null;
+
+    const staffId = dto.staffId?.trim();
+    if (staffId) {
+      const taken = await this.prisma.user.findFirst({
+        where: { schoolId, externalRef: staffId },
+        select: { id: true },
+      });
+      if (taken) throw new ConflictException('Staff ID is already used');
+    }
+    const teacherId = staffId || (await this.allocateTeacherId(schoolId));
     const user = await this.usersService.createUser({
-      username: teacherId,
-      email: dto.email,
-      phone: dto.phone,
+      username: dto.username?.trim() || teacherId,
+      email: dto.email?.trim() || undefined,
+      phone: verified?.phone ?? dto.phone,
       password: dto.password,
-      firstName: dto.firstName,
-      lastName: dto.lastName,
+      firstName: verified?.firstName ?? dto.firstName,
+      lastName: verified?.lastName ?? dto.lastName,
       role: template.portalRole,
       schoolId,
       roleTemplateId: template.id,
       externalRef: teacherId,
     });
+
+    if (verified) {
+      await this.fayeda.stampUser(user.id, verified);
+    }
 
     if (template.portalRole === UserRole.teacher) {
       const profile = await this.prisma.teacherProfile.update({
@@ -161,8 +185,13 @@ export class TeachersService {
         data: {
           homeroomGradeId: dto.homeroomGradeId ?? null,
           homeroomSectionId: dto.homeroomSectionId ?? null,
-          gender: dto.gender ?? null,
-          dateOfBirth: dto.dateOfBirth ? new Date(dto.dateOfBirth) : null,
+          gender: dto.gender ?? verified?.gender ?? null,
+          dateOfBirth: dto.dateOfBirth
+            ? new Date(dto.dateOfBirth)
+            : verified?.dateOfBirth
+              ? new Date(verified.dateOfBirth)
+              : null,
+          photoUrl: verified?.photoUrl ?? undefined,
           bloodType: dto.bloodType?.trim() || null,
           address: dto.address?.trim() || null,
           emergencyContactName: dto.emergencyContactName?.trim() || null,
@@ -194,6 +223,11 @@ export class TeachersService {
     if (!user) {
       throw new NotFoundException('Staff member not found');
     }
+    if (user.role !== UserRole.teacher && user.role !== UserRole.staff) {
+      throw new ForbiddenException(
+        'Only teacher and staff accounts can be updated here',
+      );
+    }
 
     const accountTouched =
       dto.firstName !== undefined ||
@@ -201,7 +235,9 @@ export class TeachersService {
       dto.email !== undefined ||
       dto.password !== undefined ||
       dto.roleTemplateSlug !== undefined ||
-      dto.phone !== undefined;
+      dto.phone !== undefined ||
+      dto.username !== undefined ||
+      dto.staffId !== undefined;
 
     if (accountTouched) {
       const data: {
@@ -212,6 +248,8 @@ export class TeachersService {
         roleTemplateId?: string;
         role?: UserRole;
         phone?: string | null;
+        username?: string;
+        externalRef?: string;
       } = {};
       if (dto.firstName !== undefined) {
         const firstName = dto.firstName.trim();
@@ -223,7 +261,31 @@ export class TeachersService {
         if (!lastName) throw new BadRequestException('Last name is required');
         data.lastName = lastName;
       }
-      if (dto.email !== undefined) {
+      if (dto.username !== undefined) {
+        const username = normalizeUsername(dto.username);
+        if (!isValidUsername(username)) {
+          throw new BadRequestException(
+            'Username must be 3–40 characters (letters, numbers, . _ -)',
+          );
+        }
+        const taken = await this.prisma.user.findFirst({
+          where: { schoolId, username, NOT: { id: userId } },
+          select: { id: true },
+        });
+        if (taken) throw new ConflictException('Username already taken at this school');
+        data.username = username;
+      }
+      if (dto.staffId !== undefined) {
+        const staffId = dto.staffId.trim();
+        if (!staffId) throw new BadRequestException('Staff ID is required');
+        const taken = await this.prisma.user.findFirst({
+          where: { schoolId, externalRef: staffId, NOT: { id: userId } },
+          select: { id: true },
+        });
+        if (taken) throw new ConflictException('Staff ID is already used');
+        data.externalRef = staffId;
+      }
+      if (dto.email !== undefined && dto.email.trim()) {
         data.email = await this.usersService.assertEmailAvailable(
           dto.email,
           userId,
@@ -239,6 +301,7 @@ export class TeachersService {
         if (!template) {
           throw new BadRequestException('Unknown role template');
         }
+        this.assertManageableRole(template.portalRole);
         data.roleTemplateId = template.id;
         data.role = template.portalRole;
       }
@@ -969,6 +1032,12 @@ export class TeachersService {
     profile.cardCode = cardCode;
   }
 
+  private assertManageableRole(role: UserRole) {
+    if (role !== UserRole.teacher && role !== UserRole.staff) {
+      throw new ForbiddenException('That role cannot be assigned here');
+    }
+  }
+
   private async allocateTeacherId(schoolId: string) {
     for (let attempt = 0; attempt < 20; attempt++) {
       const candidate = generateSchoolTeacherId();
@@ -995,6 +1064,7 @@ export class TeachersService {
     user: {
       id: string;
       email: string;
+      username?: string | null;
       phone?: string | null;
       externalRef?: string | null;
       firstName: string;
@@ -1045,6 +1115,7 @@ export class TeachersService {
     return {
       userId: user.id,
       email: user.email,
+      username: user.username ?? null,
       phone: user.phone ?? null,
       teacherId: user.externalRef ?? null,
       name: `${user.firstName} ${user.lastName}`.trim(),

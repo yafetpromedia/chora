@@ -47,6 +47,7 @@ export type DashIconName =
   | "eye"
   | "sparkle"
   | "upload"
+  | "camera"
   | "id-card";
 
 export function DashIcon({ name, className }: { name: DashIconName; className?: string }) {
@@ -308,6 +309,13 @@ export function DashIcon({ name, className }: { name: DashIconName; className?: 
           <path d="M12 3l1.6 4.9L18.5 9.5l-4.9 1.6L12 16l-1.6-4.9L5.5 9.5l4.9-1.6L12 3z" />
           <path d="M19 14l.7 2.1L22 17l-2.3.7L19 20l-.7-2.3L16 17l2.3-.9L19 14z" />
           <path d="M5 15l.6 1.8L7.5 17.5 5.6 18.1 5 20l-.6-1.9L2.5 17.5l1.9-.7L5 15z" />
+        </svg>
+      );
+    case "camera":
+      return (
+        <svg {...p}>
+          <path d="M4 8h3l1.5-2h7L17 8h3a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1z" />
+          <circle cx="12" cy="13" r="3" />
         </svg>
       );
     case "upload":

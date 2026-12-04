@@ -4,10 +4,20 @@ import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { DashboardPage } from "@/components/dashboard/dashboard-page";
 import {
+  PromotionPlacement,
+  balanceByMark,
+} from "@/components/admin/promotion-placement";
+import { PromotionRegistration } from "@/components/admin/promotion-registration";
+import { AppConfirmDialog } from "@/components/ui/app-confirm-dialog";
+import {
   executePromotion,
   getPromotionPreview,
+  getPromotionRoster,
+  listAwaitingRegistration,
   syncEnrollments,
+  type AwaitingRegistration,
   type PromotionPreview,
+  type PromotionRosterGroup,
 } from "@/lib/academic-promotion";
 import { listGrades } from "@/lib/school-setup";
 import type { GradeWithSections } from "@/lib/api";
@@ -31,6 +41,12 @@ export default function YearPromotionPage() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
+  const [groups, setGroups] = useState<PromotionRosterGroup[]>([]);
+  const [choice, setChoice] = useState<Record<string, string | null>>({});
+  const [picked, setPicked] = useState<string[]>([]);
+  const [rosterLoading, setRosterLoading] = useState(false);
+  const [confirmOpen, setConfirmOpen] = useState(false);
+  const [awaiting, setAwaiting] = useState<AwaitingRegistration | null>(null);
 
   useEffect(() => {
     if (
@@ -81,6 +97,76 @@ export default function YearPromotionPage() {
     };
   }, [fromYearId]);
 
+  const mappingKey = preview
+    ? preview.mappings
+        .map((m) => `${m.fromGradeId}:${mappings[m.fromGradeId] ?? ""}`)
+        .join("|")
+    : "";
+
+  useEffect(() => {
+    if (!preview || !fromYearId || !toYearId) {
+      setGroups([]);
+      return;
+    }
+    const active = preview.mappings
+      .map((m) => ({
+        fromGradeId: m.fromGradeId,
+        toGradeId: mappings[m.fromGradeId] ?? null,
+      }))
+      .filter((m) => m.toGradeId);
+    if (!active.length) {
+      setGroups([]);
+      setChoice({});
+      return;
+    }
+    let cancelled = false;
+    setRosterLoading(true);
+    void getPromotionRoster({
+      fromYearId,
+      toYearId,
+      mappings: active,
+    })
+      .then((roster) => {
+        if (cancelled) return;
+        setGroups(roster.groups);
+        const next: Record<string, string | null> = {};
+        for (const group of roster.groups) {
+          Object.assign(next, balanceByMark(group.students, group.sections));
+        }
+        setChoice(next);
+        setPicked([]);
+      })
+      .catch((err) => {
+        if (!cancelled) {
+          setError(err instanceof Error ? err.message : t("adminPromotionUi.previewFailed"));
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setRosterLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [fromYearId, toYearId, mappingKey]);
+
+  useEffect(() => {
+    if (!toYearId) {
+      setAwaiting(null);
+      return;
+    }
+    let cancelled = false;
+    void listAwaitingRegistration(toYearId)
+      .then((data) => {
+        if (!cancelled) setAwaiting(data);
+      })
+      .catch(() => {
+        if (!cancelled) setAwaiting(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [toYearId, success]);
+
   async function onSync() {
     setBusy(true);
     setError("");
@@ -101,13 +187,6 @@ export default function YearPromotionPage() {
 
   async function onPromote() {
     if (!preview || !toYearId) return;
-    if (
-      !window.confirm(
-        t("adminPromotionUi.confirmPromote"),
-      )
-    ) {
-      return;
-    }
     setBusy(true);
     setError("");
     setSuccess("");
@@ -120,6 +199,10 @@ export default function YearPromotionPage() {
           toGradeId: mappings[m.fromGradeId] ?? null,
         })),
         setToYearCurrent: true,
+        placements: Object.entries(choice).map(([studentProfileId, sectionId]) => ({
+          studentProfileId,
+          sectionId,
+        })),
       });
       setSuccess(result.message);
       const y = await listAcademicYears();
@@ -223,12 +306,35 @@ export default function YearPromotionPage() {
                   ))}
                 </tbody>
               </table>
+              {rosterLoading ? (
+                <p className="setup-hint">{t("adminPromotionUi.loadingRoster")}</p>
+              ) : groups.length ? (
+                <PromotionPlacement
+                  groups={groups}
+                  choice={choice}
+                  picked={picked}
+                  onChoice={setChoice}
+                  onPicked={setPicked}
+                />
+              ) : null}
+              {awaiting ? (
+                <PromotionRegistration
+                  data={awaiting}
+                  onChanged={() => {
+                    void listAwaitingRegistration(toYearId).then(setAwaiting);
+                  }}
+                  onToast={(message, tone) => {
+                    if (tone === "error") setError(message);
+                    else setSuccess(message);
+                  }}
+                />
+              ) : null}
               <div className="setup-actions-row">
                 <button
                   type="button"
                   className="auth-page-submit"
                   disabled={busy || !toYearId}
-                  onClick={() => void onPromote()}
+                  onClick={() => setConfirmOpen(true)}
                 >
                   {busy ? t("adminPromotionUi.promoting") : t("adminPromotionUi.runPromotion")}
                 </button>
@@ -237,6 +343,20 @@ export default function YearPromotionPage() {
           ) : null}
         </>
       )}
+      <AppConfirmDialog
+        open={confirmOpen}
+        title={t("adminPromotionUi.runPromotion")}
+        message={t("adminPromotionUi.confirmPromote")}
+        confirmLabel={t("adminPromotionUi.runPromotion")}
+        cancelLabel={t("common.cancel")}
+        tone="warning"
+        busy={busy}
+        onCancel={() => setConfirmOpen(false)}
+        onConfirm={() => {
+          setConfirmOpen(false);
+          void onPromote();
+        }}
+      />
     </DashboardPage>
   );
 }

@@ -339,6 +339,8 @@ export type StaffAttendanceAnalytics = {
     late: number;
     absent: number;
     on_leave: number;
+    half_day?: number;
+    excused?: number;
   }>;
   mostLate: Array<{ name: string; lateMinutes: number }>;
   mostAbsent: Array<{ name: string; absent: number }>;

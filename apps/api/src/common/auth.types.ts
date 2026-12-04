@@ -20,6 +20,8 @@ export interface AuthUser {
   firstName: string;
   lastName: string;
   scope: 'school';
+  /** Present when this sign-in is tracked as a device session. */
+  sid?: string;
 }
 
 export interface PlatformAuthUser {
