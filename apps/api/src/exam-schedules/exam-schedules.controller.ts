@@ -3,13 +3,16 @@ import {
   Controller,
   Delete,
   Get,
+  Header,
   Param,
   Patch,
   Post,
   Put,
   Query,
+  Res,
   UseGuards,
 } from '@nestjs/common';
+import type { Response } from 'express';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import type { AuthUser } from '../common/auth.types';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
@@ -25,9 +28,12 @@ import {
   CreateExamScheduleDto,
   CreateExamSeatingPlanDto,
   ReplaceExamScheduleDaysDto,
+  SaveExamAttendanceDto,
   UpdateExamScheduleDto,
   UpdateExamSeatingPlanDto,
+  SetExamInvigilatorsDto,
 } from './dto/exam-schedule.dto';
+import { ExamAttendanceService } from './exam-attendance.service';
 import { ExamSchedulesService } from './exam-schedules.service';
 
 @Controller('schools/exam-schedules')
@@ -40,7 +46,10 @@ import { ExamSchedulesService } from './exam-schedules.service';
 )
 @RequireSchoolModule('timetable')
 export class ExamSchedulesController {
-  constructor(private readonly examSchedulesService: ExamSchedulesService) {}
+  constructor(
+    private readonly examSchedulesService: ExamSchedulesService,
+    private readonly examAttendanceService: ExamAttendanceService,
+  ) {}
 
   @Get()
   @Roles('admin', 'staff', 'teacher')
@@ -59,6 +68,49 @@ export class ExamSchedulesController {
     return this.examSchedulesService.listPublished(user.schoolId);
   }
 
+  @Get('published/:id/attendance')
+  @Roles('teacher')
+  listExamAttendance(
+    @CurrentUser() user: AuthUser,
+    @Param('id') id: string,
+  ) {
+    return this.examAttendanceService.listRooms(user.schoolId, id, user.id);
+  }
+
+  @Get('published/:id/attendance/:roomId')
+  @Roles('teacher')
+  getExamAttendance(
+    @CurrentUser() user: AuthUser,
+    @Param('id') id: string,
+    @Param('roomId') roomId: string,
+    @Query('date') date?: string,
+  ) {
+    return this.examAttendanceService.getRoster(
+      user.schoolId,
+      id,
+      roomId,
+      user.id,
+      date ?? '',
+    );
+  }
+
+  @Put('published/:id/attendance/:roomId')
+  @Roles('teacher')
+  saveExamAttendance(
+    @CurrentUser() user: AuthUser,
+    @Param('id') id: string,
+    @Param('roomId') roomId: string,
+    @Body() dto: SaveExamAttendanceDto,
+  ) {
+    return this.examAttendanceService.saveRoster(
+      user.schoolId,
+      id,
+      roomId,
+      user.id,
+      dto,
+    );
+  }
+
   @Get('published/:id')
   @Roles('student', 'parent', 'teacher', 'admin', 'staff')
   getPublished(
@@ -71,6 +123,52 @@ export class ExamSchedulesController {
       role: user.role,
       studentProfileId,
     });
+  }
+
+  @Get('attendance/export')
+  @Roles('admin', 'staff')
+  @RequirePermissions(SchoolPermission.TIMETABLE_READ)
+  @Header('Content-Type', 'text/csv')
+  async exportExamAttendance(
+    @CurrentUser() user: AuthUser,
+    @Query('from') from: string,
+    @Query('to') to: string,
+    @Res() res: Response,
+  ) {
+    const csv = await this.examAttendanceService.exportCsv(user.schoolId, from, to);
+    res.setHeader(
+      'Content-Disposition',
+      `attachment; filename="exam-attendance-${from}-${to}.csv"`,
+    );
+    res.send(csv);
+  }
+
+  @Get(':id/attendance')
+  @Roles('admin', 'staff')
+  @RequirePermissions(SchoolPermission.TIMETABLE_READ)
+  examAttendanceOverview(
+    @CurrentUser() user: AuthUser,
+    @Param('id') id: string,
+    @Query('date') date?: string,
+  ) {
+    return this.examAttendanceService.overview(user.schoolId, id, date);
+  }
+
+  @Get(':id/attendance/:roomId')
+  @Roles('admin', 'staff')
+  @RequirePermissions(SchoolPermission.TIMETABLE_READ)
+  examAttendanceRoster(
+    @CurrentUser() user: AuthUser,
+    @Param('id') id: string,
+    @Param('roomId') roomId: string,
+    @Query('date') date?: string,
+  ) {
+    return this.examAttendanceService.rosterForAdmin(
+      user.schoolId,
+      id,
+      roomId,
+      date ?? '',
+    );
   }
 
   @Get(':id/seating')
@@ -116,6 +214,26 @@ export class ExamSchedulesController {
       id,
       planId,
       dto,
+    );
+  }
+
+  @Put(':id/seating/:planId/rooms/:roomId/invigilators')
+  @Roles('admin', 'staff')
+  @RequirePermissions(SchoolPermission.TIMETABLE_MANAGE)
+  setRoomInvigilators(
+    @CurrentUser() user: AuthUser,
+    @Param('id') id: string,
+    @Param('planId') planId: string,
+    @Param('roomId') roomId: string,
+    @Body() dto: SetExamInvigilatorsDto,
+  ) {
+    return this.examSchedulesService.setRoomInvigilators(
+      user.schoolId,
+      id,
+      planId,
+      roomId,
+      dto.examDate,
+      dto.teacherIds,
     );
   }
 

@@ -35,6 +35,24 @@ export function ExamSeatingPrint({ plan, schoolName }: Props) {
                   {room.roomRef ? (
                     <p className="ex-seat-sheet__meta">{room.roomRef}</p>
                   ) : null}
+                  {room.invigilators?.length ? (
+                    <p className="ex-seat-sheet__meta">
+                      {Object.entries(
+                        room.invigilators.reduce<Record<string, string[]>>((acc, row) => {
+                          const day = row.examDate?.slice(0, 10) ?? "";
+                          const name = `${row.user.firstName} ${row.user.lastName}`.trim();
+                          acc[day] = [...(acc[day] ?? []), name];
+                          return acc;
+                        }, {}),
+                      )
+                        .map(([day, names]) =>
+                          day
+                            ? `${new Date(`${day}T00:00:00`).toLocaleDateString(undefined, { month: "short", day: "numeric" })}: ${names.join(", ")}`
+                            : names.join(", "),
+                        )
+                        .join(" · ")}
+                    </p>
+                  ) : null}
                 </div>
                 <span className="ex-seat-sheet__count">
                   {t("examSeatingUi.studentsCount", { count })}

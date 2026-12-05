@@ -145,7 +145,6 @@ export function LandingPricing() {
             className={`lp-toggle__btn lp-toggle__btn--birr${currency === "etb" ? " lp-toggle__btn--on" : ""}`}
             onClick={() => setCurrency("etb")}
           >
-            <BirrSymbol size={14} className="lp-toggle__birr-mark" label={false} />
             ETB
           </button>
         </div>

@@ -10,6 +10,7 @@ import {
   daysFromSchedule,
 } from "@/components/exams/exam-schedule-board";
 import { ExamSeatingEditor } from "@/components/exams/exam-seating-editor";
+import { ExamAttendanceAdmin } from "@/components/exams/exam-attendance-admin";
 import { AppToast } from "@/components/ui/app-toast";
 import { AUTH_ROLE_KEY, AUTH_TOKEN_KEY, isSchoolWorkspaceRole } from "@/lib/auth";
 import { hasPermission, Permission } from "@/lib/permissions";
@@ -114,7 +115,7 @@ export default function AdminExamScheduleDetailPage() {
   const [schoolName, setSchoolName] = useState("");
   const [title, setTitle] = useState("");
   const [shiftLabel, setShiftLabel] = useState("");
-  const [tab, setTab] = useState<"edit" | "board" | "seating">("edit");
+  const [tab, setTab] = useState<"edit" | "board" | "seating" | "attendance">("edit");
   const [printTarget, setPrintTarget] = useState<"board" | "seating">("board");
 
   useEffect(() => {
@@ -478,18 +479,25 @@ export default function AdminExamScheduleDetailPage() {
             >
               {t("adminExamDetailUi.tabSeating")}
             </button>
+            <button
+              type="button"
+              className={`ex-tab${tab === "attendance" ? " is-active" : ""}`}
+              onClick={() => setTab("attendance")}
+            >
+              {t("adminExamDetailUi.tabAttendance")}
+            </button>
           </div>
           <div className="ex-detail-bar__actions">
             {tab === "seating" ? (
               <button type="button" className="ex-btn ex-btn--ghost" onClick={printSeating}>
                 {t("adminExamDetailUi.printLists")}
               </button>
-            ) : (
+            ) : tab === "attendance" ? null : (
               <button type="button" className="ex-btn ex-btn--ghost" onClick={printBoard}>
                 {t("adminExamDetailUi.printBoard")}
               </button>
             )}
-            {canEdit && tab !== "seating" ? (
+            {canEdit && tab !== "seating" && tab !== "attendance" ? (
               <>
                 <button
                   type="button"
@@ -756,6 +764,8 @@ export default function AdminExamScheduleDetailPage() {
               grades={grades.map((g) => ({ id: g.id, name: g.name }))}
             />
           </div>
+        ) : tab === "attendance" ? (
+          <ExamAttendanceAdmin scheduleId={schedule.id} />
         ) : (
           <ExamSeatingEditor
             scheduleId={schedule.id}

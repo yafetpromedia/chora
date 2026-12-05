@@ -102,7 +102,6 @@ export class LeaveService {
         update: { name: t.name, sortOrder: t.sortOrder },
       });
     }
-    return this.listTypes(schoolId);
   }
 
   async listTypes(schoolId: string) {

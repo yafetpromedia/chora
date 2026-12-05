@@ -52,7 +52,7 @@ export class AttendanceService {
     gradeId: string,
     sectionId?: string | null,
   ) {
-    await this.teacherScope.assertHomeroomClassForAttendance(
+    return this.teacherScope.assertHomeroomClassForAttendance(
       schoolId,
       userId,
       role,
@@ -87,14 +87,20 @@ export class AttendanceService {
     date: string,
     periodNumber: number,
   ) {
-    await this.assertClassAccess(schoolId, userId, role, gradeId, sectionId);
+    const allowedSection = await this.assertClassAccess(
+      schoolId,
+      userId,
+      role,
+      gradeId,
+      sectionId,
+    );
 
     const day = parseDateOnly(date);
     const students = await this.prisma.studentProfile.findMany({
       where: {
         schoolId,
         gradeId,
-        ...(sectionId ? { sectionId } : {}),
+        ...(allowedSection ? { sectionId: allowedSection } : {}),
       },
       include: {
         user: { select: { id: true, firstName: true, lastName: true } },
@@ -138,7 +144,7 @@ export class AttendanceService {
     role: string,
   ) {
     await this.subscriptionsService.assertActive(schoolId);
-    await this.assertClassAccess(
+    const allowedSection = await this.assertClassAccess(
       schoolId,
       recordedBy,
       role,
@@ -177,7 +183,7 @@ export class AttendanceService {
         schoolId,
         gradeId: dto.gradeId,
         id: { in: profileIds },
-        ...(dto.sectionId ? { sectionId: dto.sectionId } : {}),
+        ...(allowedSection ? { sectionId: allowedSection } : {}),
       },
       include: {
         user: { select: { firstName: true, lastName: true } },
@@ -302,7 +308,7 @@ export class AttendanceService {
     recordedBy: string,
     role: string,
   ) {
-    await this.assertClassAccess(
+    const allowedSection = await this.assertClassAccess(
       schoolId,
       recordedBy,
       role,
@@ -339,9 +345,9 @@ export class AttendanceService {
       );
     }
 
-    if (dto.sectionId && student.sectionId !== dto.sectionId) {
+    if (allowedSection && student.sectionId !== allowedSection) {
       const selectedSection = await this.prisma.section.findUnique({
-        where: { id: dto.sectionId },
+        where: { id: allowedSection },
         select: { name: true },
       });
       const name = `${student.user.firstName} ${student.user.lastName}`;
@@ -373,7 +379,7 @@ export class AttendanceService {
     if (!alreadyPresent) {
       const bulkDto: BulkAttendanceDto = {
         gradeId: dto.gradeId,
-        sectionId: dto.sectionId,
+        sectionId: allowedSection ?? dto.sectionId,
         date: dto.date,
         periodNumber,
         records: [
@@ -862,13 +868,19 @@ export class AttendanceService {
     status?: AttendancePermissionStatus,
     date?: string,
   ) {
-    await this.assertClassAccess(schoolId, userId, role, gradeId, sectionId);
+    const allowedSection = await this.assertClassAccess(
+      schoolId,
+      userId,
+      role,
+      gradeId,
+      sectionId,
+    );
 
     const students = await this.prisma.studentProfile.findMany({
       where: {
         schoolId,
         gradeId,
-        ...(sectionId ? { sectionId } : {}),
+        ...(allowedSection ? { sectionId: allowedSection } : {}),
       },
       select: { id: true },
     });

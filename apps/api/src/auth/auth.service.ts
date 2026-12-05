@@ -17,7 +17,9 @@ import { SchoolsService } from '../schools/schools.service';
 import { UsersService } from '../users/users.service';
 import { GoogleAuthDto } from './dto/google-auth.dto';
 import { JoinSchoolDto } from './dto/join-school.dto';
+import { ForgotPasswordDto } from './dto/forgot-password.dto';
 import { LoginDto } from './dto/login.dto';
+import { ResetPasswordDto } from './dto/reset-password.dto';
 import { RefreshTokenDto } from './dto/refresh-token.dto';
 import { JoinInviteDto } from './dto/join-invite.dto';
 import { RegisterSchoolDto } from './dto/register-school.dto';
@@ -26,6 +28,7 @@ import { VerifyStudentEnrollmentDto } from './dto/verify-student-enrollment.dto'
 import { InvitesService } from '../schools/invites.service';
 import { SubscriptionsService } from '../subscriptions/subscriptions.service';
 import { PrismaService } from '../prisma/prisma.service';
+import { resolveClassGroups } from '../students/class-group';
 import { EmailService } from '../email/email.service';
 import {
   FAYEDA_SIGNUP_SCOPE,
@@ -81,6 +84,14 @@ export class AuthService {
           include: {
             homeroomGrade: { select: { name: true } },
             homeroomSection: { select: { name: true } },
+            assignments: {
+              include: {
+                grade: { select: { name: true } },
+                section: { select: { name: true } },
+                subject: { select: { name: true } },
+                academicYear: { select: { isCurrent: true } },
+              },
+            },
           },
         },
         parentLinks: {
@@ -100,6 +111,28 @@ export class AuthService {
       throw new NotFoundException('User not found');
     }
 
+    const currentYear = user.teacherProfile
+      ? await this.prisma.academicYear.findFirst({
+          where: { schoolId: actor.schoolId, isCurrent: true },
+          select: { id: true },
+        })
+      : null;
+    const classSubjects = user.teacherProfile
+      ? await this.prisma.classSubject.findMany({
+          where: {
+            schoolId: actor.schoolId,
+            teacherId: user.id,
+            ...(currentYear ? { academicYearId: currentYear.id } : {}),
+          },
+          include: {
+            subject: { select: { name: true } },
+            grade: { select: { name: true } },
+            section: { select: { name: true } },
+          },
+          orderBy: [{ grade: { sortOrder: 'asc' } }, { subject: { name: 'asc' } }],
+        })
+      : [];
+
     const school = await this.prisma.school.findUnique({
       where: { id: actor.schoolId },
       select: { id: true, name: true, joinCode: true },
@@ -110,6 +143,29 @@ export class AuthService {
 
     const resolved = await this.permissionsService.resolveForUser(user.id);
     const photoUrl = await this.readPhotoUrl(user.id);
+    const classGroups = await resolveClassGroups(this.prisma, [
+      ...(user.studentProfile
+        ? [
+            {
+              id: user.studentProfile.id,
+              schoolId: user.studentProfile.schoolId,
+              gradeId: user.studentProfile.gradeId,
+              sectionId: user.studentProfile.sectionId,
+              homeroomGroup: user.studentProfile.homeroomGroup,
+            },
+          ]
+        : []),
+      ...user.parentLinks.map((link) => ({
+        id: link.student.id,
+        schoolId: link.student.schoolId,
+        gradeId: link.student.gradeId,
+        sectionId: link.student.sectionId,
+        homeroomGroup: link.student.homeroomGroup,
+      })),
+    ]);
+    const ownGroup = user.studentProfile
+      ? classGroups.get(user.studentProfile.id)
+      : undefined;
 
     return {
       user: {
@@ -135,19 +191,55 @@ export class AuthService {
             fan: user.studentProfile.fan,
             dateOfBirth: user.studentProfile.dateOfBirth,
             parentsCanViewResults: user.studentProfile.parentsCanViewResults,
+            classGroup: ownGroup?.classGroup ?? null,
+            classGroupLeader: ownGroup?.classGroupLeader ?? null,
+            isClassGroupLeader: ownGroup?.isClassGroupLeader ?? false,
           }
         : null,
       teacher: user.teacherProfile
         ? {
             homeroomGrade: user.teacherProfile.homeroomGrade?.name ?? null,
             homeroomSection: user.teacherProfile.homeroomSection?.name ?? null,
+            subjects: [
+              ...classSubjects.map((slot) => ({
+                subject: slot.subject.name,
+                grade: slot.grade.name,
+                section: slot.section?.name ?? null,
+              })),
+              ...user.teacherProfile.assignments
+                .filter((assignment) => !assignment.isHomeroom && assignment.subject?.name)
+                .map((assignment) => ({
+                  subject: assignment.subject!.name,
+                  grade: assignment.grade.name,
+                  section: assignment.section?.name ?? null,
+                })),
+            ]
+              .filter(
+                (row, index, rows) =>
+                  rows.findIndex(
+                    (other) =>
+                      other.subject === row.subject &&
+                      other.grade === row.grade &&
+                      other.section === row.section,
+                  ) === index,
+              )
+              .sort((a, b) =>
+                `${a.subject} ${a.grade} ${a.section ?? ''}`.localeCompare(
+                  `${b.subject} ${b.grade} ${b.section ?? ''}`,
+                ),
+              ),
           }
         : null,
-      children: user.parentLinks.map((link) => ({
-        name: `${link.student.user.firstName} ${link.student.user.lastName}`.trim(),
-        grade: link.student.grade.name,
-        section: link.student.section?.name ?? null,
-      })),
+      children: user.parentLinks.map((link) => {
+        const group = classGroups.get(link.student.id);
+        return {
+          name: `${link.student.user.firstName} ${link.student.user.lastName}`.trim(),
+          grade: link.student.grade.name,
+          section: link.student.section?.name ?? null,
+          classGroup: group?.classGroup ?? null,
+          classGroupLeader: group?.classGroupLeader ?? null,
+        };
+      }),
     };
   }
 
@@ -574,6 +666,92 @@ export class AuthService {
     }
 
     return this.issueSchoolTokens(await this.toSchoolPayload(user), client);
+  }
+
+  async forgotPassword(dto: ForgotPasswordDto) {
+    const hidden = { ok: true as const, delivered: false as const };
+    let schoolId = '';
+    try {
+      const school = await this.schoolsService.findByJoinCode(dto.schoolCode);
+      schoolId = school.id;
+    } catch {
+      return hidden;
+    }
+
+    let user: Awaited<ReturnType<UsersService['findByLoginIdentifier']>>;
+    try {
+      user = await this.usersService.findByLoginIdentifier(dto.username, schoolId);
+    } catch {
+      return hidden;
+    }
+    if (!user || user.schoolId !== schoolId) return hidden;
+
+    const token = await this.jwtService.signAsync(
+      {
+        purpose: 'password_reset',
+        sub: user.id,
+        schoolId: user.schoolId,
+        ph: user.passwordHash.slice(0, 29),
+      },
+      { expiresIn: 30 * 60 },
+    );
+    const path = `/reset-password?token=${encodeURIComponent(token)}`;
+    const resetUrl = `${this.appUrl() || 'http://localhost:3000'}${path}`;
+
+    let delivered = false;
+    if (this.email) {
+      try {
+        const result = await this.email.enqueue({
+          to: user.email,
+          category: 'password_reset',
+          templateId: 'password_reset',
+          schoolId: user.schoolId,
+          idempotencyKey: `password-reset:${user.id}:${Math.floor(Date.now() / 60_000)}`,
+          vars: { firstName: user.firstName, actionUrl: resetUrl },
+        });
+        delivered = Boolean(result.sent || result.queued || result.duplicate);
+      } catch {
+        delivered = false;
+      }
+    }
+
+    const production = this.configService.get<string>('NODE_ENV') === 'production';
+    if (delivered || production) return { ok: true as const, delivered };
+    return { ok: true as const, delivered: false as const, resetUrl: path };
+  }
+
+  async resetPassword(dto: ResetPasswordDto) {
+    let payload: { purpose?: string; sub?: string; schoolId?: string; ph?: string };
+    try {
+      payload = await this.jwtService.verifyAsync(dto.token);
+    } catch {
+      throw new BadRequestException('This reset link is invalid or has expired.');
+    }
+    if (payload.purpose !== 'password_reset' || !payload.sub || !payload.ph) {
+      throw new BadRequestException('This reset link is invalid or has expired.');
+    }
+
+    const user = await this.usersService.findById(payload.sub);
+    if (
+      !user ||
+      user.passwordHash.slice(0, 29) !== payload.ph ||
+      (payload.schoolId && user.schoolId !== payload.schoolId)
+    ) {
+      throw new BadRequestException('This reset link is invalid or has expired.');
+    }
+
+    await this.prisma.user.update({
+      where: { id: user.id },
+      data: { passwordHash: hashSync(dto.password, 10) },
+    });
+    if (user.role === 'student') {
+      await this.prisma.studentProfile.updateMany({
+        where: { userId: user.id },
+        data: { portalTempPassword: null },
+      });
+    }
+    await revokeOtherSessions(this.prisma, user.id);
+    return { ok: true as const };
   }
 
   async validateSchoolCode(code: string) {

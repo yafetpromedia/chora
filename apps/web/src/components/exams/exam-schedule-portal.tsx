@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
+import { ExamAttendancePanel } from "@/components/exams/exam-attendance-panel";
 import {
   ExamScheduleBoard,
   daysFromSchedule,
@@ -320,7 +321,33 @@ export function ExamSchedulePortal({ role }: Props) {
             toolbar
           )}
 
+          {schedule && !isTeacher && schedule.hasSeating ? (
+            <section className="ex-my-seat" aria-label={t("examPortalUi.yourRoom")}>
+              {schedule.mySeat ? (
+                <>
+                  <p className="ex-my-seat__kicker">{t("examPortalUi.yourRoom")}</p>
+                  <p className="ex-my-seat__room">{schedule.mySeat.roomName}</p>
+                  {schedule.mySeat.roomRef &&
+                  schedule.mySeat.roomRef !== schedule.mySeat.roomName ? (
+                    <p className="ex-my-seat__ref">{schedule.mySeat.roomRef}</p>
+                  ) : null}
+                  <p className="ex-my-seat__seat">
+                    {t("examPortalUi.seatNumber", { n: schedule.mySeat.seatNo })}
+                  </p>
+                </>
+              ) : (
+                <p className="ex-my-seat__empty">
+                  {t("examPortalUi.roomNotAssigned")}
+                </p>
+              )}
+            </section>
+          ) : null}
+
           {boardBlock}
+
+          {isTeacher && schedule ? (
+            <ExamAttendancePanel scheduleId={schedule.id} />
+          ) : null}
 
           {schedule?.notes ? (
             <p className="ex-portal__notes">{schedule.notes}</p>

@@ -3499,16 +3499,25 @@
 }
 
 @media (max-width: 1023px) {
-  .dash-shell--pro {
-    height: 100dvh;
-    /* Avoid overflow:hidden on shell — it clips position:fixed sidebar on mobile Safari */
+  /* The page itself scrolls. A 100dvh shell with overflow hidden on the
+     main column trapped the gesture: the inner scroller never received it,
+     so long pages felt stuck. */
+  .dash-shell--pro,
+  .dash-shell--pro.dash-shell--tabs {
+    height: auto;
+    min-height: 100dvh;
+    max-height: none;
+    overflow: visible;
   }
 
-  .dash-main--pro {
-    flex: 1;
+  .dash-main--pro,
+  .dash-shell--tabs .dash-main--pro {
+    flex: 1 1 auto;
     min-width: 0;
+    height: auto;
+    max-height: none;
     min-height: 0;
-    overflow: hidden;
+    overflow: visible;
   }
 
   .dash-shell--pro.dash-shell--nav-open .dash-main--pro {
@@ -3938,6 +3947,16 @@
   overflow-x: hidden;
   overscroll-behavior: contain;
   -webkit-overflow-scrolling: touch;
+}
+
+@media (max-width: 1023px) {
+  .dash-content--pro,
+  .dash-shell--tabs .dash-content--pro {
+    height: auto;
+    max-height: none;
+    overflow: visible;
+    overscroll-behavior: auto;
+  }
 }
 
 @media (min-width: 1024px) {

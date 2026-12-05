@@ -370,6 +370,7 @@ export type HomeroomStudent = {
   grade: string;
   section: string | null;
   group: string | null;
+  groupLeader: boolean;
   attendance: {
     presentDays: number;
     markedDays: number;
@@ -417,4 +418,56 @@ export async function setHomeroomStudentGroup(
   }>(`/schools/teachers/me/students/${encodeURIComponent(studentProfileId)}/group`, {
     group,
   });
+}
+
+export async function setHomeroomStudentGroups(
+  studentProfileIds: string[],
+  group: string | null,
+) {
+  return apiPatch<{ group: string | null; updated: number }>(
+    "/schools/teachers/me/students/group",
+    { studentProfileIds, group },
+  );
+}
+
+export async function setHomeroomGroupLeader(
+  studentProfileId: string,
+  leader: boolean,
+) {
+  return apiPatch<{
+    studentProfileId: string;
+    name: string;
+    group: string | null;
+    leader: boolean;
+  }>(
+    `/schools/teachers/me/students/${encodeURIComponent(studentProfileId)}/group-leader`,
+    { leader },
+  );
+}
+
+export async function createHomeroomGroupName(name: string) {
+  return apiPost<{ name: string; groups: string[] }>(
+    "/schools/teachers/me/students/group-names",
+    { name },
+  );
+}
+
+export async function renameHomeroomGroupName(name: string, nextName: string) {
+  return apiPatch<{ name: string; groups: string[] }>(
+    "/schools/teachers/me/students/group-names",
+    { name, nextName },
+  );
+}
+
+export async function deleteHomeroomGroupName(name: string) {
+  return apiDelete<{ name: string; groups: string[]; removedStudents: number }>(
+    `/schools/teachers/me/students/group-names?name=${encodeURIComponent(name)}`,
+  );
+}
+
+export async function autoAssignHomeroomGroups() {
+  return apiPost<{
+    assigned: number;
+    leaders: { group: string; studentProfileId: string }[];
+  }>("/schools/teachers/me/students/group-names/auto-assign", {});
 }

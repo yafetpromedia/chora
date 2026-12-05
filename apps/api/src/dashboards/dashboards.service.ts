@@ -9,6 +9,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import { NotificationsService } from '../notifications/notifications.service';
 
 import { SchoolDayDashboardService } from './school-day-dashboard.service';
+import { resolveClassGroups } from '../students/class-group';
 
 @Injectable()
 export class DashboardsService {
@@ -105,6 +106,9 @@ export class DashboardsService {
       });
 
       let attendanceRate = 100;
+      let classGroup: string | null = null;
+      let classGroupLeader: string | null = null;
+      let isClassGroupLeader = false;
 
       if (profile) {
         const records = await this.prisma.attendanceRecord.findMany({
@@ -129,9 +133,30 @@ export class DashboardsService {
 
           attendanceRate = Math.round((attended / records.length) * 100);
         }
+
+        const groups = await resolveClassGroups(this.prisma, [
+          {
+            id: profile.id,
+            schoolId: profile.schoolId,
+            gradeId: profile.gradeId,
+            sectionId: profile.sectionId,
+            homeroomGroup: profile.homeroomGroup,
+          },
+        ]);
+        const info = groups.get(profile.id);
+        classGroup = info?.classGroup ?? null;
+        classGroupLeader = info?.classGroupLeader ?? null;
+        isClassGroupLeader = info?.isClassGroupLeader ?? false;
       }
 
-      return { ...common, attendanceRate, upcomingAssignments: 2 };
+      return {
+        ...common,
+        attendanceRate,
+        upcomingAssignments: 2,
+        classGroup,
+        classGroupLeader,
+        isClassGroupLeader,
+      };
     }
 
     if (role === 'parent') {

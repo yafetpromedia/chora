@@ -119,7 +119,10 @@ export function ExamScheduleBoard({
   const visibleGrades = columns.length > 0 ? columns : grades;
 
   return (
-    <div className="ex-board" id="ex-board-print">
+    <div
+      className={`ex-board${visibleGrades.length > 1 ? " ex-board--multi" : ""}`}
+      id="ex-board-print"
+    >
       <header className="ex-board__head">
         {schoolName ? <p className="ex-board__school">{schoolName}</p> : null}
         <h2 className="ex-board__title">{title}</h2>
@@ -198,7 +201,7 @@ export function ExamScheduleBoard({
                     {visibleGrades.map((g) => {
                       const gradeSlots = resolved.filter((s) => s.gradeId === g.id);
                       return (
-                        <td key={g.id} className="ex-board__cell">
+                        <td key={g.id} className="ex-board__cell" data-label={g.name}>
                           {gradeSlots.length > 0 ? (
                             <ul className="ex-board__subjects">
                               {gradeSlots.map((slot, i) => (
@@ -220,7 +223,7 @@ export function ExamScheduleBoard({
                         </td>
                       );
                     })}
-                    <td className="ex-board__time">
+                    <td className="ex-board__time" data-label={t("examBoardUi.thTime")}>
                       <span className="ex-board__time-main">{dayTime}</span>
                       {mixedTimes ? (
                         <span className="ex-board__time-hint">

@@ -433,7 +433,10 @@ export function AiChatWidget(props: Props) {
     configured === true && !busy && (Boolean(input.trim()) || pendingImages.length > 0);
 
   return (
-    <div className={`ai-chat${open ? " ai-chat--open" : ""}`}>
+    <div
+      className={`ai-chat${open ? " ai-chat--open" : ""}`}
+      suppressHydrationWarning
+    >
       {open ? (
         <section
           className="ai-chat__panel"

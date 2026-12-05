@@ -30,8 +30,7 @@ export default function ParentProfilePage() {
       subtitle={t("pages.parentProfile.subtitle")}
     >
       <div className="par-portal-stack">
-        <UserProfilePanel />
-        <ParentEmailPreferences />
+        <UserProfilePanel asideExtra={<ParentEmailPreferences />} />
         <ParentLinkedChildren />
       </div>
     </DashboardPage>

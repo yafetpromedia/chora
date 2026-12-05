@@ -10,6 +10,7 @@ import {
 } from "@/components/academics/academics-ui";
 import { AppToast } from "@/components/ui/app-toast";
 import { downloadAttendanceExport } from "@/lib/attendance";
+import { downloadExamAttendanceExport } from "@/lib/exam-schedule";
 import { downloadFinanceExport } from "@/lib/finance";
 import {
   downloadParentsReport,
@@ -229,6 +230,37 @@ export function ReportsWorkspace() {
                 }
               >
                 {busy === "attendance" ? t("reportsHubUi.preparing") : t("reportsHubUi.downloadCsv")}
+              </button>
+            </div>
+          </article>
+
+          <article className="rpt-hub__card" aria-labelledby="rpt-exam-attendance">
+            <header className="rpt-hub__card-head">
+              <span className="rpt-hub__card-icon" aria-hidden>
+                <DashIcon name="calendar" className="dash-icon--sm" />
+              </span>
+              <div>
+                <h3 id="rpt-exam-attendance" className="rpt-hub__card-title">
+                  {t("reportsHubUi.examAttendanceTitle")}
+                </h3>
+                <p className="rpt-hub__card-sub">{t("reportsHubUi.examAttendanceSub")}</p>
+                <p className="rpt-hub__card-meta">{periodValue}</p>
+              </div>
+            </header>
+            <div className="rpt-hub__actions">
+              <button
+                type="button"
+                className="rpt-hub__btn"
+                disabled={!rangeReady || busy != null}
+                onClick={() =>
+                  void runExport("exam-attendance", t("reportsHubUi.examAttendanceTitle"), () =>
+                    downloadExamAttendanceExport(from, to),
+                  )
+                }
+              >
+                {busy === "exam-attendance"
+                  ? t("reportsHubUi.preparing")
+                  : t("reportsHubUi.downloadCsv")}
               </button>
             </div>
           </article>

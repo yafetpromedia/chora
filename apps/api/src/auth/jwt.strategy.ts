@@ -20,7 +20,10 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
     });
   }
 
-  async validate(payload: JwtPayload & { sid?: string }): Promise<JwtPayload> {
+  async validate(payload: JwtPayload & { sid?: string; purpose?: string }): Promise<JwtPayload> {
+    if (payload.purpose === 'password_reset') {
+      throw new UnauthorizedException('Reset links cannot be used to sign in');
+    }
     if (isPlatformUser(payload)) {
       const platformUser = await this.platformAuthService.validateById(
         payload.id,

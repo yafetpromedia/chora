@@ -86,8 +86,8 @@ export const EMAIL_TEMPLATES: TemplateDef[] = [
     id: 'password_reset',
     category: 'password_reset',
     label: 'Password reset',
-    description: 'Ready for a reset flow. Chora does not issue reset links today.',
-    wired: false,
+    description: 'Sent when someone asks to reset a school-portal password.',
+    wired: true,
     subject: 'Reset your Chora password',
     heading: 'Reset your password',
     paragraphs: [

@@ -1,6 +1,6 @@
 "use client";
 
-import { FormEvent, useEffect, useRef, useState } from "react";
+import { FormEvent, useEffect, useRef, useState, type ReactNode } from "react";
 import { DashIcon } from "@/components/dashboard/dash-icons";
 import { useLocale } from "@/components/i18n/locale-provider";
 import { ROLE_TEMPLATE_LABELS } from "@/lib/permissions";
@@ -51,7 +51,7 @@ function initials(name: string) {
   return name.slice(0, 2).toUpperCase() || "?";
 }
 
-export function UserProfilePanel() {
+export function UserProfilePanel({ asideExtra }: { asideExtra?: ReactNode }) {
   const { t, locale } = useLocale();
   const dateLocale = dateLocaleTag(locale);
   const [profile, setProfile] = useState<UserProfile | null>(null);
@@ -355,6 +355,22 @@ export function UserProfilePanel() {
                     {student.section ? ` · ${student.section}` : ""}
                   </dd>
                 </div>
+                {student.classGroup ? (
+                  <div>
+                    <dt>{t("profile.classGroup")}</dt>
+                    <dd>{student.classGroup}</dd>
+                  </div>
+                ) : null}
+                {student.classGroup ? (
+                  <div>
+                    <dt>{t("profile.groupLeader")}</dt>
+                    <dd>
+                      {student.isClassGroupLeader
+                        ? t("profile.youAreLeader")
+                        : student.classGroupLeader || t("profile.noLeaderYet")}
+                    </dd>
+                  </div>
+                ) : null}
                 {student.fan ? (
                   <div>
                     <dt>{t("profile.fan")}</dt>
@@ -392,6 +408,22 @@ export function UserProfilePanel() {
               ) : (
                 <p className="profile-facts__empty">{t("profile.noHomeroom")}</p>
               )}
+              <h4 className="profile-subjects__title">{t("profile.subjects")}</h4>
+              {(teacher.subjects ?? []).length > 0 ? (
+                <ul className="profile-subjects">
+                  {(teacher.subjects ?? []).map((row) => (
+                    <li key={`${row.subject}-${row.grade}-${row.section ?? ""}`}>
+                      <strong>{row.subject}</strong>
+                      <span>
+                        {row.grade}
+                        {row.section ? ` · ${row.section}` : ""}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <p className="profile-facts__empty">{t("profile.noSubjects")}</p>
+              )}
             </section>
           ) : null}
 
@@ -419,6 +451,10 @@ export function UserProfilePanel() {
                       <span>
                         {c.grade}
                         {c.section ? ` · ${c.section}` : ""}
+                        {c.classGroup ? ` · ${c.classGroup}` : ""}
+                        {c.classGroup && c.classGroupLeader
+                          ? ` · ${t("profile.groupLeader")} ${c.classGroupLeader}`
+                          : ""}
                       </span>
                     </div>
                   </li>
@@ -426,6 +462,7 @@ export function UserProfilePanel() {
               </ul>
             </section>
           ) : null}
+          {asideExtra}
         </aside>
 
         <main className="profile-main">

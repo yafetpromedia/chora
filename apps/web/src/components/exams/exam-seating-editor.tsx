@@ -5,11 +5,14 @@ import { useLocale } from "@/components/i18n/locale-provider";
 import { ExamSeatingPrint } from "@/components/exams/exam-seating-print";
 import { AppConfirmDialog } from "@/components/ui/app-confirm-dialog";
 import type { GradeWithSections } from "@/lib/api";
+import { listClassroomTeachers, type TeacherRecord } from "@/lib/teachers";
 import {
   createExamSeatingPlan,
   deleteExamSeatingPlan,
+  getExamSchedule,
   getExamSeatingPlan,
   listExamSeatingPlans,
+  setExamRoomInvigilators,
   updateExamSeatingPlan,
   type ExamSeatingDistribution,
   type ExamSeatingPlan,
@@ -22,6 +25,8 @@ type RoomDraft = {
   name: string;
   roomRef: string;
   capacity: string;
+  persisted: boolean;
+  teachersByDate: Record<string, string[]>;
 };
 
 type Props = {
@@ -44,6 +49,8 @@ function emptyRoom(): RoomDraft {
     name: "",
     roomRef: "",
     capacity: "33",
+    persisted: false,
+    teachersByDate: {},
   };
 }
 
@@ -73,6 +80,9 @@ export function ExamSeatingEditor({
     emptyRoom(),
   ]);
   const [deleteOpen, setDeleteOpen] = useState(false);
+  const [teachers, setTeachers] = useState<TeacherRecord[]>([]);
+  const [examDays, setExamDays] = useState<string[]>([]);
+  const [invigilatorDate, setInvigilatorDate] = useState("");
 
   const loadList = useCallback(async () => {
     const rows = await listExamSeatingPlans(scheduleId);
@@ -111,6 +121,42 @@ export function ExamSeatingEditor({
     };
   }, [scheduleId, onError]);
 
+  useEffect(() => {
+    let cancelled = false;
+    void getExamSchedule(scheduleId)
+      .then((schedule) => {
+        if (cancelled) return;
+        const days = schedule.days
+          .filter((day) => !day.isStudyDay)
+          .map((day) => day.examDate.slice(0, 10))
+          .sort();
+        setExamDays(days);
+        setInvigilatorDate((current) =>
+          current && days.includes(current) ? current : days[0] ?? "",
+        );
+      })
+      .catch(() => {
+        if (!cancelled) setExamDays([]);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [scheduleId]);
+
+  useEffect(() => {
+    let cancelled = false;
+    void listClassroomTeachers()
+      .then((rows) => {
+        if (!cancelled) setTeachers(rows);
+      })
+      .catch(() => {
+        if (!cancelled) setTeachers([]);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
   function applyPlan(full: ExamSeatingPlan) {
     setPlan(full);
     setSelectedId(full.id);
@@ -123,6 +169,15 @@ export function ExamSeatingEditor({
         name: r.name,
         roomRef: r.roomRef ?? "",
         capacity: String(r.capacity),
+        persisted: true,
+        teachersByDate: (r.invigilators ?? []).reduce<Record<string, string[]>>(
+          (acc, row) => {
+            const day = row.examDate.slice(0, 10);
+            acc[day] = [...(acc[day] ?? []), row.userId];
+            return acc;
+          },
+          {},
+        ),
       })),
     );
   }
@@ -172,11 +227,64 @@ export function ExamSeatingEditor({
     setRooms((prev) => (prev.length <= 1 ? prev : prev.filter((r) => r.key !== key)));
   }
 
+  function teachersOn(room: RoomDraft) {
+    return room.teachersByDate[invigilatorDate] ?? [];
+  }
+
+  function saveDayTeachers(room: RoomDraft, teacherIds: string[]) {
+    if (!plan || !room.persisted || !invigilatorDate) return;
+    void setExamRoomInvigilators(
+      scheduleId,
+      plan.id,
+      room.key,
+      invigilatorDate,
+      teacherIds,
+    ).catch((err) => {
+      onError(err instanceof Error ? err.message : t("examSeatingUi.generateFailed"));
+    });
+  }
+
+  function toggleTeacher(key: string, userId: string) {
+    setRooms((prev) =>
+      prev.map((room) => {
+        if (room.key !== key) return room;
+        const current = room.teachersByDate[invigilatorDate] ?? [];
+        const teacherIds = current.includes(userId)
+          ? current.filter((id) => id !== userId)
+          : [...current, userId];
+        const next = {
+          ...room,
+          teachersByDate: { ...room.teachersByDate, [invigilatorDate]: teacherIds },
+        };
+        saveDayTeachers(next, teacherIds);
+        return next;
+      }),
+    );
+  }
+
+  function setRoomTeachers(key: string, teacherIds: string[]) {
+    setRooms((prev) =>
+      prev.map((room) => {
+        if (room.key !== key) return room;
+        const next = {
+          ...room,
+          teachersByDate: { ...room.teachersByDate, [invigilatorDate]: teacherIds },
+        };
+        saveDayTeachers(next, teacherIds);
+        return next;
+      }),
+    );
+  }
+
   function roomPayload(): ExamSeatingRoomInput[] {
     return rooms.map((r) => ({
       name: r.name.trim(),
       roomRef: r.roomRef.trim() || null,
       capacity: Number(r.capacity) || 33,
+      invigilatorsByDate: Object.entries(r.teachersByDate).map(([examDate, teacherIds]) => ({
+        examDate,
+        teacherIds,
+      })),
     }));
   }
 
@@ -365,6 +473,26 @@ export function ExamSeatingEditor({
               </button>
             ) : null}
           </div>
+          {examDays.length > 0 ? (
+            <label className="ex-field">
+              {t("examSeatingUi.invigilatorDay")}
+              <select
+                value={invigilatorDate}
+                onChange={(e) => setInvigilatorDate(e.target.value)}
+                disabled={busy}
+              >
+                {examDays.map((day) => (
+                  <option key={day} value={day}>
+                    {new Date(`${day}T00:00:00`).toLocaleDateString(undefined, {
+                      weekday: "short",
+                      month: "short",
+                      day: "numeric",
+                    })}
+                  </option>
+                ))}
+              </select>
+            </label>
+          ) : null}
           {rooms.map((room, idx) => (
             <div key={room.key} className="ex-seat__room-row">
               <label className="ex-field">
@@ -408,6 +536,44 @@ export function ExamSeatingEditor({
                   ×
                 </button>
               ) : null}
+              <div className="ex-seat__invigilators">
+                <div className="ex-seat__invigilators-head">
+                  <span>{t("examSeatingUi.invigilators")}</span>
+                  {canEdit && teachers.length > 0 ? (
+                    <button
+                      type="button"
+                      className="ex-seat__invigilators-all"
+                      disabled={busy}
+                      onClick={() =>
+                        setRoomTeachers(
+                          room.key,
+                          teachersOn(room).length === teachers.length
+                            ? []
+                            : teachers.map((teacher) => teacher.userId),
+                        )
+                      }
+                    >
+                      {teachersOn(room).length === teachers.length
+                        ? t("examSeatingUi.clearTeachers")
+                        : t("examSeatingUi.allTeachers")}
+                    </button>
+                  ) : null}
+                </div>
+                <p className="ex-seat__hint">{t("examSeatingUi.invigilatorsHint")}</p>
+                <div className="ex-seat__grade-grid">
+                  {teachers.map((teacher) => (
+                    <button
+                      key={teacher.userId}
+                      type="button"
+                      className={`ex-seat__chip${teachersOn(room).includes(teacher.userId) ? " is-on" : ""}`}
+                      disabled={!canEdit || busy}
+                      onClick={() => toggleTeacher(room.key, teacher.userId)}
+                    >
+                      {teacher.name}
+                    </button>
+                  ))}
+                </div>
+              </div>
             </div>
           ))}
         </div>

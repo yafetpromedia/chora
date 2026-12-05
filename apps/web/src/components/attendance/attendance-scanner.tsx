@@ -42,6 +42,7 @@ function AttendanceScannerInner() {
   const [grades, setGrades] = useState<GradeWithSections[]>([]);
   const [gradeId, setGradeId] = useState("");
   const [sectionId, setSectionId] = useState("");
+  const [homeroomSectionId, setHomeroomSectionId] = useState("");
   const [date, setDate] = useState(today);
   const [manualCode, setManualCode] = useState("");
   const [cameraOn, setCameraOn] = useState(false);
@@ -53,6 +54,22 @@ function AttendanceScannerInner() {
   const processingRef = useRef(false);
 
   const selectedGrade = grades.find((g) => g.id === gradeId);
+  const fixedSectionId =
+    homeroomSectionId &&
+    selectedGrade?.sections.some((s) => s.id === homeroomSectionId)
+      ? homeroomSectionId
+      : selectedGrade?.sections.length === 1
+        ? selectedGrade.sections[0].id
+        : "";
+  const sectionChoices = fixedSectionId
+    ? (selectedGrade?.sections.filter((s) => s.id === fixedSectionId) ?? [])
+    : (selectedGrade?.sections ?? []);
+
+  useEffect(() => {
+    if (fixedSectionId && sectionId !== fixedSectionId) {
+      setSectionId(fixedSectionId);
+    }
+  }, [fixedSectionId, sectionId]);
 
   useEffect(() => {
     void Promise.all([
@@ -62,6 +79,7 @@ function AttendanceScannerInner() {
       .then(([g, profile]) => {
         setGrades(g);
         const homeroom = profile?.homeroom;
+        setHomeroomSectionId(homeroom?.sectionId ?? "");
         const preferred =
           initialGradeId && g.some((x) => x.id === initialGradeId)
             ? initialGradeId
@@ -223,8 +241,17 @@ function AttendanceScannerInner() {
           <select
             value={gradeId}
             onChange={(e) => {
-              setGradeId(e.target.value);
-              setSectionId("");
+              const next = e.target.value;
+              setGradeId(next);
+              const grade = grades.find((g) => g.id === next);
+              const locked =
+                homeroomSectionId &&
+                grade?.sections.some((s) => s.id === homeroomSectionId)
+                  ? homeroomSectionId
+                  : grade?.sections.length === 1
+                    ? grade.sections[0].id
+                    : "";
+              setSectionId(locked);
               setScanned([]);
             }}
             disabled={grades.length === 0}
@@ -241,9 +268,11 @@ function AttendanceScannerInner() {
         </label>
         <label className="att-scan__field">
           <span>{t("attendanceScan.section")}</span>
-          <select value={sectionId} onChange={(e) => setSectionId(e.target.value)}>
-            <option value="">{t("attendanceScan.allSections")}</option>
-            {selectedGrade?.sections.map((s) => (
+          <select value={fixedSectionId || sectionId} onChange={(e) => setSectionId(e.target.value)}>
+            {fixedSectionId ? null : (
+              <option value="">{t("attendanceScan.allSections")}</option>
+            )}
+            {sectionChoices.map((s) => (
               <option key={s.id} value={s.id}>
                 {s.name}
               </option>

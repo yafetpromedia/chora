@@ -1,4 +1,5 @@
-import { apiDelete, apiFetch, apiPatch, apiPost, apiPut } from "@/lib/api";
+import { apiDelete, apiFetch, apiPatch, apiPost, apiPut, getApiBaseUrl } from "@/lib/api";
+import { AUTH_TOKEN_KEY } from "@/lib/auth";
 
 export type ExamScheduleStatus = "DRAFT" | "PUBLISHED";
 
@@ -68,8 +69,17 @@ export type ExamScheduleDayInput = {
   }[];
 };
 
+export type PublishedExamSeat = {
+  roomName: string;
+  roomRef: string | null;
+  seatNo: number;
+  planTitle: string;
+};
+
 export type PublishedExamSchedule = ExamSchedule & {
   focusGradeId: string | null;
+  hasSeating: boolean;
+  mySeat: PublishedExamSeat | null;
 };
 
 export async function listExamSchedules(academicYearId?: string) {
@@ -144,6 +154,8 @@ export type ExamSeatingRoomInput = {
   name: string;
   roomRef?: string | null;
   capacity?: number;
+  teacherIds?: string[];
+  invigilatorsByDate?: { examDate: string; teacherIds: string[] }[];
 };
 
 export type ExamSeatingAssignment = {
@@ -162,6 +174,11 @@ export type ExamSeatingRoom = {
   capacity: number;
   sortOrder: number;
   assignments?: ExamSeatingAssignment[];
+  invigilators?: {
+    userId: string;
+    examDate: string;
+    user: { firstName: string; lastName: string };
+  }[];
   _count?: { assignments: number };
 };
 
@@ -230,10 +247,124 @@ export async function updateExamSeatingPlan(
   );
 }
 
+export function setExamRoomInvigilators(
+  scheduleId: string,
+  planId: string,
+  roomId: string,
+  examDate: string,
+  teacherIds: string[],
+) {
+  return apiPut<{ examDate: string; teacherIds: string[] }>(
+    `/schools/exam-schedules/${scheduleId}/seating/${planId}/rooms/${roomId}/invigilators`,
+    { examDate, teacherIds },
+  );
+}
+
 export async function deleteExamSeatingPlan(scheduleId: string, planId: string) {
   return apiDelete<{ ok: boolean }>(
     `/schools/exam-schedules/${scheduleId}/seating/${planId}`,
   );
+}
+
+export type ExamAttendanceRoom = {
+  roomId: string;
+  name: string;
+  roomRef: string | null;
+  studentCount: number;
+  assignedDates?: string[];
+};
+
+export type ExamAttendanceDate = {
+  examDate: string;
+  isToday: boolean;
+};
+
+export type ExamAttendanceStudent = {
+  id: string;
+  name: string;
+  gradeLabel: string;
+  sectionLabel: string | null;
+  seatNo: number;
+  status: "present" | "absent" | null;
+};
+
+export type ExamAttendanceRoster = {
+  roomId: string;
+  roomName: string;
+  roomRef: string | null;
+  examDate: string;
+  students: ExamAttendanceStudent[];
+};
+
+export async function listExamAttendance(scheduleId: string) {
+  return apiFetch<{ dates: ExamAttendanceDate[]; rooms: ExamAttendanceRoom[] }>(
+    `/schools/exam-schedules/published/${scheduleId}/attendance`,
+  );
+}
+
+export async function getExamAttendance(
+  scheduleId: string,
+  roomId: string,
+  examDate: string,
+) {
+  return apiFetch<ExamAttendanceRoster>(
+    `/schools/exam-schedules/published/${scheduleId}/attendance/${roomId}?${new URLSearchParams({ date: examDate })}`,
+  );
+}
+
+export async function saveExamAttendance(
+  scheduleId: string,
+  roomId: string,
+  examDate: string,
+  marks: { studentProfileId: string; status: "present" | "absent" }[],
+) {
+  return apiPut<ExamAttendanceRoster>(
+    `/schools/exam-schedules/published/${scheduleId}/attendance/${roomId}`,
+    { examDate, marks },
+  );
+}
+
+export type ExamAttendanceOverviewRoom = {
+  roomId: string;
+  name: string;
+  roomRef: string | null;
+  studentCount: number;
+  present: number;
+  absent: number;
+  unmarked: number;
+  invigilators: string[];
+};
+
+export async function getExamAttendanceOverview(scheduleId: string, examDate?: string) {
+  const query = examDate ? `?${new URLSearchParams({ date: examDate })}` : "";
+  return apiFetch<{
+    dates: ExamAttendanceDate[];
+    examDate: string;
+    rooms: ExamAttendanceOverviewRoom[];
+  }>(`/schools/exam-schedules/${scheduleId}/attendance${query}`);
+}
+
+export async function getExamAttendanceRoster(scheduleId: string, roomId: string, examDate: string) {
+  return apiFetch<ExamAttendanceRoster>(
+    `/schools/exam-schedules/${scheduleId}/attendance/${roomId}?${new URLSearchParams({ date: examDate })}`,
+  );
+}
+
+export function downloadExamAttendanceExport(from: string, to: string) {
+  const token = localStorage.getItem(AUTH_TOKEN_KEY);
+  if (!token) throw new Error("Not authenticated");
+  const query = new URLSearchParams({ from, to });
+  return fetch(`${getApiBaseUrl()}/schools/exam-schedules/attendance/export?${query}`, {
+    headers: { Authorization: `Bearer ${token}` },
+  }).then(async (res) => {
+    if (!res.ok) throw new Error("Export failed");
+    const blob = await res.blob();
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = `exam-attendance-${from}-${to}.csv`;
+    a.click();
+    URL.revokeObjectURL(a.href);
+  });
 }
 
 export function toDateInputValue(iso: string) {

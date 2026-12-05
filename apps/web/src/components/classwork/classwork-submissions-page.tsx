@@ -155,6 +155,9 @@ export function ClassworkSubmissionsPage({ mode, assignmentId }: Props) {
       <div className="cw-empty">
         <p className="cw-empty__title">Could not open this {singular}</p>
         <p className="cw-empty__sub">{error}</p>
+        <button type="button" className="cw-btn cw-btn--primary" onClick={retryLoad}>
+          Try again
+        </button>
         <Link href={listPath} className="cw-back">
           ← Back to {mode === "WORKSHEET" ? "worksheets" : "assignments"}
         </Link>

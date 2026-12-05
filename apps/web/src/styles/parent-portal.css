@@ -764,10 +764,8 @@
   color: var(--brand-muted, #5f8f8f);
 }
 
-.par-email-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(12rem, 1fr));
-  gap: 0.5rem;
+.profile-aside .par-email-grid {
+  grid-template-columns: 1fr;
 }
 
 .par-email-option {

@@ -625,6 +625,9 @@ model User {
   parentEmailPreference ParentEmailPreference?
   staffNotifications   StaffNotification[]  @relation("StaffNotifications")
   attendanceMarks      AttendanceRecord[]   @relation("AttendanceMarkedBy")
+  examAttendanceMarks  ExamAttendanceMark[] @relation("ExamAttendanceMarkedBy")
+  examRoomInvigilations ExamRoomInvigilator[] @relation("ExamRoomInvigilator")
+  examRoomAttendance    ExamRoomAttendance[]  @relation("ExamRoomAttendanceMarkedBy")
   attendanceConcernsReported AttendanceConcern[] @relation("AttendanceConcernReporter")
   attendanceConcernsResolved AttendanceConcern[] @relation("AttendanceConcernResolver")
   attendanceConcernAudits    AttendanceConcernAuditEvent[] @relation("AttendanceConcernAuditActor")
@@ -776,6 +779,8 @@ model StudentProfile {
   cardCode           String?
   /// Homeroom learning group label (e.g. A, B, Advanced) set by homeroom teacher.
   homeroomGroup      String?
+  /// True when this student leads their homeroomGroup. One leader per group.
+  homeroomGroupLeader Boolean @default(false)
   /// Shown to admins while student has not changed their portal password.
   portalTempPassword String?
   /// When false, linked parents cannot view results or report cards.
@@ -798,6 +803,8 @@ model StudentProfile {
   classworkSubmissions ClassworkSubmission[]
   attendancePermissionRequests AttendancePermissionRequest[]
   examSeatingAssignments ExamSeatingAssignment[]
+  examAttendanceMarks    ExamAttendanceMark[]
+  examRoomAttendance     ExamRoomAttendance[]
   scoreCorrections       ScoreCorrectionRequest[]
   attendanceConcerns     AttendanceConcern[]
 
@@ -2179,11 +2186,70 @@ model ExamScheduleSlot {
   startTime    String?
   endTime      String?
   sortOrder    Int             @default(0)
+  attendanceMarks ExamAttendanceMark[]
   createdAt    DateTime        @default(now())
   updatedAt    DateTime        @updatedAt
 
   @@index([dayId, gradeId, sortOrder])
   @@index([schoolId])
+}
+
+enum ExamAttendanceStatus {
+  PRESENT
+  ABSENT
+}
+
+/// Roll taken for one exam paper. It does not change daily attendance.
+model ExamAttendanceMark {
+  id               String               @id @default(cuid())
+  schoolId         String
+  slotId           String
+  slot             ExamScheduleSlot     @relation(fields: [slotId], references: [id], onDelete: Cascade)
+  studentProfileId String
+  studentProfile   StudentProfile       @relation(fields: [studentProfileId], references: [id], onDelete: Cascade)
+  status           ExamAttendanceStatus
+  recordedById     String
+  recordedBy       User                 @relation("ExamAttendanceMarkedBy", fields: [recordedById], references: [id])
+  createdAt        DateTime             @default(now())
+  updatedAt        DateTime             @updatedAt
+
+  @@unique([slotId, studentProfileId])
+  @@index([schoolId, slotId])
+  @@index([studentProfileId])
+}
+
+/// Teachers placed in an exam room for one exam day. Students stay in the room; teachers can change each day.
+model ExamRoomInvigilator {
+  id       String          @id @default(cuid())
+  roomId   String
+  room     ExamSeatingRoom @relation(fields: [roomId], references: [id], onDelete: Cascade)
+  schoolId String
+  userId   String
+  user     User            @relation("ExamRoomInvigilator", fields: [userId], references: [id], onDelete: Cascade)
+  examDate DateTime        @db.Date
+
+  @@unique([roomId, examDate, userId])
+  @@index([schoolId, userId])
+}
+
+/// Who was in the exam room on a given exam day. Separate from daily attendance.
+model ExamRoomAttendance {
+  id               String               @id @default(cuid())
+  schoolId         String
+  roomId           String
+  room             ExamSeatingRoom      @relation(fields: [roomId], references: [id], onDelete: Cascade)
+  examDate         DateTime             @db.Date
+  studentProfileId String
+  studentProfile   StudentProfile       @relation(fields: [studentProfileId], references: [id], onDelete: Cascade)
+  status           ExamAttendanceStatus
+  recordedById     String
+  recordedBy       User                 @relation("ExamRoomAttendanceMarkedBy", fields: [recordedById], references: [id])
+  createdAt        DateTime             @default(now())
+  updatedAt        DateTime             @updatedAt
+
+  @@unique([roomId, examDate, studentProfileId])
+  @@index([schoolId, roomId, examDate])
+  @@index([studentProfileId])
 }
 
 /// Temporary exam-hall room lists (does not change permanent class placement).
@@ -2214,6 +2280,8 @@ model ExamSeatingRoom {
   capacity   Int                     @default(33)
   sortOrder  Int                     @default(0)
   assignments ExamSeatingAssignment[]
+  invigilators ExamRoomInvigilator[]
+  attendance   ExamRoomAttendance[]
   createdAt  DateTime                @default(now())
   updatedAt  DateTime                @updatedAt
 
@@ -2257,6 +2325,8 @@ model TeacherProfile {
   photoReviewedById      String?
   photoReviewNote        String?
   cardCode               String?
+  /// JSON list of group names for this homeroom, including groups with no students yet.
+  homeroomGroupNames     String?             @db.Text
   gender                 Gender?
   dateOfBirth            DateTime?
   bloodType              String?

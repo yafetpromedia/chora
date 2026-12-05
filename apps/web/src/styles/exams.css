@@ -595,6 +595,44 @@
   gap: 0.75rem 1rem;
 }
 
+.ex-my-seat {
+  margin: 0 0 0.85rem;
+  padding: 0.85rem 1rem;
+  border-radius: 0.9rem;
+  background: linear-gradient(160deg, #0f3d3d 0%, #0f766e 100%);
+  color: #f8fffc;
+}
+
+.ex-my-seat__kicker {
+  margin: 0;
+  font-size: 0.68rem;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: #99f6e4;
+}
+
+.ex-my-seat__room {
+  margin: 0.2rem 0 0;
+  font-size: 1.25rem;
+  font-weight: 800;
+  line-height: 1.2;
+  overflow-wrap: anywhere;
+}
+
+.ex-my-seat__ref,
+.ex-my-seat__seat,
+.ex-my-seat__empty {
+  margin: 0.2rem 0 0;
+  font-size: 0.88rem;
+  font-weight: 700;
+}
+
+.ex-my-seat__empty {
+  margin: 0;
+  color: #ecfdf5;
+}
+
 .ex-portal__pick {
   display: flex;
   flex-direction: column;
@@ -675,6 +713,110 @@
   font-size: 0.88rem;
   line-height: 1.45;
   color: var(--brand-ink, #0f172a);
+}
+
+@media (max-width: 720px) {
+  .ex-portal__toolbar {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .ex-portal__pick,
+  .ex-portal__pick select,
+  .ex-portal__toolbar .ex-btn {
+    width: 100%;
+  }
+
+  .ex-board {
+    padding: 0.75rem 0.6rem;
+  }
+
+  .ex-board__school,
+  .ex-board__title,
+  .ex-board__meta {
+    overflow-wrap: anywhere;
+  }
+
+  .ex-board__title {
+    font-size: 1.05rem;
+  }
+
+  .ex-board__scroll {
+    overflow: visible;
+  }
+
+  .ex-board__table {
+    display: block;
+    min-width: 0;
+  }
+
+  .ex-board__table thead {
+    display: none;
+  }
+
+  .ex-board__table tbody {
+    display: flex;
+    flex-direction: column;
+    gap: 0.55rem;
+  }
+
+  .ex-board__row {
+    display: block;
+    border: 1px solid rgba(15, 61, 61, 0.1);
+    border-radius: 0.75rem;
+    overflow: hidden;
+  }
+
+  .ex-board__row td {
+    display: block;
+    width: auto;
+    border-right: 0;
+  }
+
+  .ex-board__date {
+    white-space: normal;
+    padding: 0.55rem 0.7rem;
+    background: #f0fdfa;
+  }
+
+  .ex-board__cell {
+    padding: 0.55rem 0.7rem;
+  }
+
+  .ex-board--multi .ex-board__cell::before {
+    content: attr(data-label);
+    display: block;
+    margin-bottom: 0.28rem;
+    font-size: 0.62rem;
+    font-weight: 800;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: #0f766e;
+  }
+
+  .ex-board__time {
+    display: flex;
+    align-items: baseline;
+    gap: 0.4rem;
+    text-align: left;
+    white-space: normal;
+    padding: 0.35rem 0.7rem 0.6rem;
+    border-top: 1px dashed rgba(15, 61, 61, 0.1);
+  }
+
+  .ex-board__time::before {
+    content: attr(data-label);
+    font-size: 0.62rem;
+    font-weight: 800;
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+    color: #64748b;
+  }
+
+  .ex-board__study {
+    text-align: left;
+    padding: 0.65rem 0.7rem;
+  }
 }
 
 /* Exam hall seating */
@@ -787,6 +929,75 @@
   padding: 0.7rem 0.75rem;
   border-radius: 0.8rem;
   background: #f8fafc;
+}
+
+.ex-seat__invigilators {
+  grid-column: 1 / -1;
+  margin-top: 0.2rem;
+}
+
+.ex-seat__invigilators-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  font-size: 0.72rem;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: #64748b;
+}
+
+.ex-seat__invigilators-all {
+  border: 0;
+  background: transparent;
+  padding: 0;
+  color: #0f766e;
+  font: inherit;
+  font-size: 0.75rem;
+  font-weight: 800;
+  letter-spacing: 0;
+  text-transform: none;
+  cursor: pointer;
+}
+
+.ex-roll__sheet-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+
+.ex-roll__sheet-bar .ex-roll__date {
+  margin: 0;
+  min-width: min(100%, 16rem);
+}
+
+.ex-roll__date {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  margin-top: 0.7rem;
+  font-size: 0.72rem;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: #64748b;
+}
+
+.ex-roll__date select {
+  min-height: 2.5rem;
+  border-radius: 0.65rem;
+  border: 1px solid rgba(15, 61, 61, 0.16);
+  padding: 0 0.7rem;
+  font: inherit;
+  font-size: 0.9rem;
+  font-weight: 700;
+  letter-spacing: 0;
+  text-transform: none;
+  color: #0f172a;
+  background: #fff;
 }
 
 .ex-field--narrow input {
@@ -985,6 +1196,37 @@
     padding: 0;
   }
 
+  .ex-board__table,
+  .ex-board__table thead,
+  .ex-board__table tbody,
+  .ex-board__table tr,
+  .ex-board__table td,
+  .ex-board__table th {
+    display: table;
+  }
+
+  .ex-board__table thead {
+    display: table-header-group;
+  }
+
+  .ex-board__table tbody {
+    display: table-row-group;
+  }
+
+  .ex-board__table tr {
+    display: table-row;
+  }
+
+  .ex-board__table td,
+  .ex-board__table th {
+    display: table-cell;
+  }
+
+  .ex-board__cell::before,
+  .ex-board__time::before {
+    content: none;
+  }
+
   .ex-board__table {
     min-width: 0;
     width: 100%;
@@ -1021,5 +1263,269 @@
 
   .ex-seat-sheet__table {
     font-size: 0.62rem;
+  }
+}
+
+.ex-roll {
+  margin: 0 0 1rem;
+  padding: 0.9rem;
+  border: 1px solid rgba(15, 61, 61, 0.12);
+  border-radius: 0.9rem;
+  background: #fff;
+}
+
+.ex-roll__head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+
+.ex-roll__head h2 {
+  margin: 0;
+  font-size: 1.05rem;
+  color: #0f3d3d;
+}
+
+.ex-roll__head p,
+.ex-roll__hint,
+.ex-roll__when,
+.ex-roll__saved,
+.ex-roll__error {
+  margin: 0.35rem 0 0;
+  font-size: 0.84rem;
+  line-height: 1.4;
+}
+
+.ex-roll__head p,
+.ex-roll__hint,
+.ex-roll__when {
+  color: #64748b;
+}
+
+.ex-roll__error {
+  color: #b91c1c;
+}
+
+.ex-roll__saved {
+  color: #0f766e;
+  font-weight: 700;
+}
+
+.ex-roll__counts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+  margin-top: 0.35rem;
+}
+
+.ex-roll__count {
+  font-size: 0.72rem;
+  font-weight: 800;
+  padding: 0.15rem 0.45rem;
+  border-radius: 999px;
+  background: #e2e8f0;
+  color: #334155;
+}
+
+.ex-roll__count--present {
+  background: #d1fae5;
+  color: #065f46;
+}
+
+.ex-roll__count--absent {
+  background: #fee2e2;
+  color: #991b1b;
+}
+
+.ex-roll__mark {
+  font-size: 0.78rem;
+  font-weight: 800;
+  white-space: nowrap;
+}
+
+.ex-roll__mark--present {
+  color: #047857;
+}
+
+.ex-roll__mark--absent {
+  color: #b91c1c;
+}
+
+.ex-roll__mark--none {
+  color: #64748b;
+}
+
+.ex-roll__sessions {
+  list-style: none;
+  margin: 0.75rem 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.ex-roll__session {
+  width: 100%;
+  display: flex;
+  justify-content: space-between;
+  gap: 0.75rem;
+  text-align: left;
+  padding: 0.7rem 0.75rem;
+  border-radius: 0.75rem;
+  border: 1px solid rgba(15, 61, 61, 0.12);
+  background: #f8fbfb;
+  cursor: pointer;
+  font: inherit;
+  color: inherit;
+}
+
+.ex-roll__session-main,
+.ex-roll__session-side {
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+  min-width: 0;
+}
+
+.ex-roll__session-main strong {
+  color: #0f3d3d;
+}
+
+.ex-roll__session-main span,
+.ex-roll__session-side {
+  font-size: 0.78rem;
+  color: #64748b;
+}
+
+.ex-roll__session-side {
+  align-items: flex-end;
+  flex-shrink: 0;
+  font-weight: 700;
+}
+
+.ex-roll__session em {
+  font-style: normal;
+  font-size: 0.68rem;
+  font-weight: 800;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: #0f766e;
+}
+
+.ex-roll__back {
+  border: 0;
+  background: transparent;
+  padding: 0;
+  color: #0f766e;
+  font: inherit;
+  font-size: 0.8rem;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.ex-roll__sheet h3 {
+  margin: 0.45rem 0 0;
+  font-size: 1.05rem;
+  color: #0f3d3d;
+}
+
+.ex-roll__sheet h3 span {
+  display: block;
+  margin-top: 0.15rem;
+  font-size: 0.8rem;
+  font-weight: 700;
+  color: #64748b;
+}
+
+.ex-roll__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+  margin-top: 0.75rem;
+}
+
+.ex-roll__list {
+  list-style: none;
+  margin: 0.75rem 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.ex-roll__student {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 0.55rem;
+  padding: 0.65rem 0.7rem;
+  border-radius: 0.75rem;
+  background: #f8fbfb;
+  border: 1px solid rgba(15, 61, 61, 0.08);
+}
+
+.ex-roll__who {
+  min-width: 0;
+  flex: 1 1 10rem;
+}
+
+.ex-roll__who strong,
+.ex-roll__who span {
+  display: block;
+}
+
+.ex-roll__who strong {
+  color: #0f172a;
+}
+
+.ex-roll__who span {
+  margin-top: 0.15rem;
+  font-size: 0.75rem;
+  color: #64748b;
+}
+
+.ex-roll__choices {
+  display: flex;
+  gap: 0.35rem;
+  flex: 1 1 12rem;
+}
+
+.ex-roll__choices button {
+  flex: 1;
+  min-height: 2.4rem;
+  border-radius: 0.65rem;
+  border: 1px solid rgba(15, 61, 61, 0.16);
+  background: #fff;
+  font: inherit;
+  font-size: 0.78rem;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.ex-roll__choices button.is-present {
+  background: #0f766e;
+  border-color: #0f766e;
+  color: #fff;
+}
+
+.ex-roll__choices button.is-absent {
+  background: #b91c1c;
+  border-color: #b91c1c;
+  color: #fff;
+}
+
+.ex-roll__save {
+  width: 100%;
+  margin-top: 0.75rem;
+}
+
+@media (max-width: 720px) {
+  .ex-roll__session {
+    flex-direction: column;
+  }
+
+  .ex-roll__session-side {
+    align-items: flex-start;
   }
 }

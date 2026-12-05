@@ -1179,6 +1179,7 @@ export class TeachersService {
         phone: true,
         cardCode: true,
         homeroomGroup: true,
+        homeroomGroupLeader: true,
         gender: true,
         dateOfBirth: true,
         grade: { select: { id: true, name: true } },
@@ -1353,13 +1354,16 @@ export class TeachersService {
       );
     }
 
-    const groups = Array.from(
-      new Set(
-        students
-          .map((s) => s.homeroomGroup?.trim())
-          .filter((g): g is string => Boolean(g)),
-      ),
-    ).sort((a, b) => a.localeCompare(b));
+    const catalog = await this.loadGroupCatalog(schoolId, teacherUserId);
+    const groups = [...catalog.names];
+    for (const name of students
+      .map((s) => s.homeroomGroup?.trim())
+      .filter((g): g is string => Boolean(g))) {
+      if (!groups.some((g) => g.toLowerCase() === name.toLowerCase())) {
+        groups.push(name);
+      }
+    }
+    groups.sort((a, b) => a.localeCompare(b));
 
     return {
       homeroom: {
@@ -1388,6 +1392,7 @@ export class TeachersService {
           grade: s.grade.name,
           section: s.section?.name ?? null,
           group: s.homeroomGroup?.trim() || null,
+          groupLeader: Boolean(s.homeroomGroup?.trim() && s.homeroomGroupLeader),
           attendance: {
             presentDays: att?.present ?? 0,
             markedDays: att?.total ?? 0,
@@ -1439,9 +1444,21 @@ export class TeachersService {
     }
 
     const normalized = group?.trim() ? group.trim().slice(0, 40) : null;
+    if (normalized) {
+      await this.rememberGroupName(schoolId, teacherUserId, normalized);
+    }
+    const current = await this.prisma.studentProfile.findUnique({
+      where: { id: student.id },
+      select: { homeroomGroup: true },
+    });
     const updated = await this.prisma.studentProfile.update({
       where: { id: student.id },
-      data: { homeroomGroup: normalized },
+      data: {
+        homeroomGroup: normalized,
+        ...(current?.homeroomGroup?.trim() === normalized
+          ? {}
+          : { homeroomGroupLeader: false }),
+      },
       select: {
         id: true,
         homeroomGroup: true,
@@ -1454,6 +1471,372 @@ export class TeachersService {
       name: `${updated.user.firstName} ${updated.user.lastName}`.trim(),
       group: updated.homeroomGroup,
     };
+  }
+
+  async setHomeroomGroups(
+    schoolId: string,
+    teacherUserId: string,
+    studentProfileIds: string[],
+    group: string | null | undefined,
+  ) {
+    const profile = await this.requireHomeroomProfile(schoolId, teacherUserId);
+    const ids = [
+      ...new Set(studentProfileIds.map((id) => id.trim()).filter(Boolean)),
+    ];
+    if (!ids.length) {
+      throw new BadRequestException('Choose at least one student');
+    }
+
+    const students = await this.prisma.studentProfile.findMany({
+      where: {
+        id: { in: ids },
+        schoolId,
+        gradeId: profile.homeroomGradeId!,
+        ...(profile.homeroomSectionId
+          ? { sectionId: profile.homeroomSectionId }
+          : {}),
+      },
+      select: { id: true },
+    });
+    if (students.length !== ids.length) {
+      throw new NotFoundException('Student not in your homeroom');
+    }
+
+    const normalized = group?.trim() ? group.trim().slice(0, 40) : null;
+    if (normalized) {
+      await this.rememberGroupName(schoolId, teacherUserId, normalized);
+    }
+    await this.prisma.studentProfile.updateMany({
+      where: {
+        id: { in: ids },
+        NOT: { homeroomGroup: normalized },
+      },
+      data: { homeroomGroupLeader: false },
+    });
+    await this.prisma.studentProfile.updateMany({
+      where: { id: { in: ids } },
+      data: { homeroomGroup: normalized },
+    });
+
+    return { group: normalized, updated: ids.length };
+  }
+
+  async setHomeroomGroupLeader(
+    schoolId: string,
+    teacherUserId: string,
+    studentProfileId: string,
+    leader: boolean,
+  ) {
+    const profile = await this.requireHomeroomProfile(schoolId, teacherUserId);
+    const student = await this.prisma.studentProfile.findFirst({
+      where: {
+        id: studentProfileId,
+        schoolId,
+        gradeId: profile.homeroomGradeId!,
+        ...(profile.homeroomSectionId
+          ? { sectionId: profile.homeroomSectionId }
+          : {}),
+      },
+      select: { id: true, homeroomGroup: true, sectionId: true, gradeId: true },
+    });
+    if (!student) {
+      throw new NotFoundException('Student not in your homeroom');
+    }
+    const group = student.homeroomGroup?.trim() || null;
+    if (leader && !group) {
+      throw new BadRequestException('Add the student to a group first');
+    }
+
+    if (leader && group) {
+      await this.prisma.studentProfile.updateMany({
+        where: {
+          schoolId,
+          gradeId: student.gradeId,
+          sectionId: student.sectionId,
+          homeroomGroup: group,
+          homeroomGroupLeader: true,
+        },
+        data: { homeroomGroupLeader: false },
+      });
+    }
+
+    const updated = await this.prisma.studentProfile.update({
+      where: { id: student.id },
+      data: { homeroomGroupLeader: leader && Boolean(group) },
+      select: {
+        id: true,
+        homeroomGroup: true,
+        homeroomGroupLeader: true,
+        user: { select: { firstName: true, lastName: true } },
+      },
+    });
+
+    return {
+      studentProfileId: updated.id,
+      name: `${updated.user.firstName} ${updated.user.lastName}`.trim(),
+      group: updated.homeroomGroup,
+      leader: updated.homeroomGroupLeader,
+    };
+  }
+
+  async addHomeroomGroupName(
+    schoolId: string,
+    teacherUserId: string,
+    name: string,
+  ) {
+    await this.requireHomeroomProfile(schoolId, teacherUserId);
+    const clean = name.trim().slice(0, 40);
+    if (!clean) throw new BadRequestException('Enter a group name');
+    const catalog = await this.loadGroupCatalog(schoolId, teacherUserId);
+    if (catalog.names.some((n) => n.toLowerCase() === clean.toLowerCase())) {
+      throw new ConflictException('A group with that name already exists');
+    }
+    const names = [...catalog.names, clean].sort((a, b) => a.localeCompare(b));
+    await this.saveGroupCatalog(catalog.id, names);
+    return { name: clean, groups: names };
+  }
+
+  async renameHomeroomGroupName(
+    schoolId: string,
+    teacherUserId: string,
+    name: string,
+    nextName: string,
+  ) {
+    const profile = await this.requireHomeroomProfile(schoolId, teacherUserId);
+    const from = name.trim().slice(0, 40);
+    const to = nextName.trim().slice(0, 40);
+    if (!from || !to) throw new BadRequestException('Enter a group name');
+    const catalog = await this.loadGroupCatalog(schoolId, teacherUserId);
+    if (
+      from.toLowerCase() !== to.toLowerCase() &&
+      catalog.names.some((n) => n.toLowerCase() === to.toLowerCase())
+    ) {
+      throw new ConflictException('A group with that name already exists');
+    }
+
+    const names = catalog.names.map((n) =>
+      n.toLowerCase() === from.toLowerCase() ? to : n,
+    );
+    if (!names.some((n) => n.toLowerCase() === to.toLowerCase())) names.push(to);
+    await this.saveGroupCatalog(
+      catalog.id,
+      names.sort((a, b) => a.localeCompare(b)),
+    );
+
+    const ids = await this.homeroomStudentIdsInGroup(schoolId, profile, from);
+    if (ids.length) {
+      await this.prisma.studentProfile.updateMany({
+        where: { id: { in: ids } },
+        data: { homeroomGroup: to },
+      });
+    }
+    return { name: to, groups: names };
+  }
+
+  async deleteHomeroomGroupName(
+    schoolId: string,
+    teacherUserId: string,
+    name: string,
+  ) {
+    const profile = await this.requireHomeroomProfile(schoolId, teacherUserId);
+    const clean = name.trim().slice(0, 40);
+    if (!clean) throw new BadRequestException('Enter a group name');
+    const catalog = await this.loadGroupCatalog(schoolId, teacherUserId);
+    const names = catalog.names.filter(
+      (n) => n.toLowerCase() !== clean.toLowerCase(),
+    );
+    await this.saveGroupCatalog(catalog.id, names);
+    const ids = await this.homeroomStudentIdsInGroup(schoolId, profile, clean);
+    if (ids.length) {
+      await this.prisma.studentProfile.updateMany({
+        where: { id: { in: ids } },
+        data: { homeroomGroup: null, homeroomGroupLeader: false },
+      });
+    }
+    return { name: clean, groups: names, removedStudents: ids.length };
+  }
+
+  async autoAssignHomeroomGroups(schoolId: string, teacherUserId: string) {
+    const profile = await this.requireHomeroomProfile(schoolId, teacherUserId);
+    const catalog = await this.loadGroupCatalog(schoolId, teacherUserId);
+    if (!catalog.names.length) {
+      throw new BadRequestException('Add at least one group name first');
+    }
+
+    const students = await this.prisma.studentProfile.findMany({
+      where: {
+        schoolId,
+        gradeId: profile.homeroomGradeId!,
+        ...(profile.homeroomSectionId
+          ? { sectionId: profile.homeroomSectionId }
+          : {}),
+        status: StudentRecordStatus.ACTIVE,
+      },
+      select: {
+        id: true,
+        user: { select: { firstName: true, lastName: true } },
+      },
+    });
+    if (!students.length) {
+      throw new BadRequestException('There are no students to assign');
+    }
+
+    const ids = students.map((student) => student.id);
+    const scoreRows = await this.prisma.studentAssessmentScore.findMany({
+      where: {
+        studentProfileId: { in: ids },
+        assessment: {
+          schoolId,
+          classSubject: {
+            termSheets: { some: { status: ResultWorkflowStatus.PUBLISHED } },
+          },
+        },
+      },
+      select: {
+        studentProfileId: true,
+        score: true,
+        assessment: { select: { maxScore: true } },
+      },
+      take: 5000,
+    });
+    const totals = new Map<string, { sum: number; count: number }>();
+    for (const row of scoreRows) {
+      if (!row.assessment.maxScore) continue;
+      const cur = totals.get(row.studentProfileId) ?? { sum: 0, count: 0 };
+      cur.sum += (row.score / row.assessment.maxScore) * 100;
+      cur.count += 1;
+      totals.set(row.studentProfileId, cur);
+    }
+
+    const ranked = students
+      .map((student) => {
+        const score = totals.get(student.id);
+        return {
+          id: student.id,
+          name: `${student.user.firstName} ${student.user.lastName}`.trim(),
+          average: score && score.count > 0 ? score.sum / score.count : null,
+        };
+      })
+      .sort((a, b) => {
+        const av = a.average ?? -1;
+        const bv = b.average ?? -1;
+        if (bv !== av) return bv - av;
+        return a.name.localeCompare(b.name);
+      });
+
+    const buckets = catalog.names.map(() => [] as string[]);
+    let index = 0;
+    let forward = true;
+    for (const student of ranked) {
+      buckets[index].push(student.id);
+      if (catalog.names.length === 1) continue;
+      if (forward) {
+        if (index === catalog.names.length - 1) forward = false;
+        else index += 1;
+      } else if (index === 0) {
+        forward = true;
+      } else {
+        index -= 1;
+      }
+    }
+
+    const leaders: { group: string; studentProfileId: string }[] = [];
+    await this.prisma.$transaction(async (tx) => {
+      for (let i = 0; i < catalog.names.length; i += 1) {
+        const memberIds = buckets[i];
+        if (!memberIds.length) continue;
+        await tx.studentProfile.updateMany({
+          where: { id: { in: memberIds } },
+          data: { homeroomGroup: catalog.names[i], homeroomGroupLeader: false },
+        });
+        await tx.studentProfile.update({
+          where: { id: memberIds[0] },
+          data: { homeroomGroupLeader: true },
+        });
+        leaders.push({
+          group: catalog.names[i],
+          studentProfileId: memberIds[0],
+        });
+      }
+    });
+
+    return { assigned: ranked.length, leaders };
+  }
+
+  private async homeroomStudentIdsInGroup(
+    schoolId: string,
+    profile: { homeroomGradeId: string | null; homeroomSectionId: string | null },
+    name: string,
+  ) {
+    const rows = await this.prisma.studentProfile.findMany({
+      where: {
+        schoolId,
+        gradeId: profile.homeroomGradeId!,
+        ...(profile.homeroomSectionId
+          ? { sectionId: profile.homeroomSectionId }
+          : {}),
+        homeroomGroup: { not: null },
+      },
+      select: { id: true, homeroomGroup: true },
+    });
+    const key = name.trim().toLowerCase();
+    return rows
+      .filter((row) => row.homeroomGroup?.trim().toLowerCase() === key)
+      .map((row) => row.id);
+  }
+
+  private parseGroupNames(raw: string | null | undefined) {
+    if (!raw) return [] as string[];
+    try {
+      const parsed = JSON.parse(raw) as unknown;
+      if (!Array.isArray(parsed)) return [];
+      const names: string[] = [];
+      for (const item of parsed) {
+        if (typeof item !== 'string') continue;
+        const name = item.trim().slice(0, 40);
+        if (!name) continue;
+        if (names.some((n) => n.toLowerCase() === name.toLowerCase())) continue;
+        names.push(name);
+      }
+      return names;
+    } catch {
+      return [];
+    }
+  }
+
+  private async loadGroupCatalog(schoolId: string, teacherUserId: string) {
+    const row = await this.prisma.teacherProfile.findFirst({
+      where: { schoolId, userId: teacherUserId },
+      select: { id: true, homeroomGroupNames: true },
+    });
+    if (!row) {
+      throw new ForbiddenException(
+        'Only homeroom teachers can manage this class roster',
+      );
+    }
+    return { id: row.id, names: this.parseGroupNames(row.homeroomGroupNames) };
+  }
+
+  private async saveGroupCatalog(profileId: string, names: string[]) {
+    await this.prisma.teacherProfile.update({
+      where: { id: profileId },
+      data: { homeroomGroupNames: JSON.stringify(names) },
+    });
+  }
+
+  private async rememberGroupName(
+    schoolId: string,
+    teacherUserId: string,
+    name: string,
+  ) {
+    const catalog = await this.loadGroupCatalog(schoolId, teacherUserId);
+    if (catalog.names.some((n) => n.toLowerCase() === name.toLowerCase())) {
+      return;
+    }
+    await this.saveGroupCatalog(
+      catalog.id,
+      [...catalog.names, name].sort((a, b) => a.localeCompare(b)),
+    );
   }
 
   private async requireHomeroomProfile(schoolId: string, teacherUserId: string) {

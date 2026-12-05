@@ -524,6 +524,20 @@ export async function verifyStudentEnrollment(payload: {
   });
 }
 
+export async function requestPasswordReset(
+  username: string,
+  schoolCode: string,
+): Promise<{ ok: true; delivered: boolean; resetUrl?: string }> {
+  return authPost("/auth/forgot-password", {
+    username,
+    schoolCode: schoolCode.trim().toUpperCase(),
+  });
+}
+
+export async function resetPassword(token: string, password: string): Promise<{ ok: true }> {
+  return authPost("/auth/reset-password", { token, password });
+}
+
 export async function login(
   username: string,
   password: string,

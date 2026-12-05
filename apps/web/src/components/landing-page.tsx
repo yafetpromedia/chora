@@ -7,6 +7,7 @@ import { AppStoreBadges } from "@/components/landing/app-store-badges";
 import { LandingFooter } from "@/components/landing/landing-footer";
 import { LandingAppSection } from "@/components/landing/landing-app-section";
 import { LandingChoraConnect } from "@/components/landing/landing-chora-connect";
+import { LandingDocsBand } from "@/components/landing/landing-docs-band";
 import { LandingExploreSection } from "@/components/landing/landing-explore-section";
 import { LandingNav } from "@/components/landing/landing-nav";
 import { LandingPricing } from "@/components/landing/landing-pricing";
@@ -340,6 +341,8 @@ export function LandingPage() {
             <Faq />
           </Reveal>
         </div>
+
+        <LandingDocsBand />
 
         <section className="lp3-cta">
           <div className="lp3-container">

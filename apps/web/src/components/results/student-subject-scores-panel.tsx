@@ -122,6 +122,7 @@ export function StudentSubjectScoresPanel({
   const [reportBusy, setReportBusy] = useState(false);
   const [reportFlash, setReportFlash] = useState("");
   const [reportsRefreshKey, setReportsRefreshKey] = useState(0);
+  const [openSubjectId, setOpenSubjectId] = useState("");
 
   const students = studentsProp.length > 0 ? studentsProp : loadedStudents;
   const showStudentPicker = !hideStudentPicker && !isPortalView && students.length > 0;
@@ -767,31 +768,76 @@ export function StudentSubjectScoresPanel({
                 {matrix.subjects.map((subject) => {
                   const total = subjectRowTotal(subject, draft, getSavedScore);
                   const isPublished = subject.workflowStatus === "PUBLISHED";
+                  const isOpen = openSubjectId === subject.classSubjectId;
+                  const totalLabel = total != null && total > 0 ? String(total) : "—";
                   return (
-                    <tr key={subject.classSubjectId}>
+                    <tr
+                      key={subject.classSubjectId}
+                      className={isPortalView && isOpen ? "is-open" : undefined}
+                    >
                       <th scope="row" className="res-subject-table__subject">
-                        <span
-                          className="res-subject-table__subject-name"
-                          title={subject.subject}
-                        >
-                          {subjectCompactLabel({ name: subject.subject })}
-                        </span>
                         {isPortalView ? (
-                          <span
-                            className={`res-scores-workflow-pill res-scores-workflow-pill--${
-                              isPublished ? "published" : "draft"
-                            }`}
-                            title={
-                              isPublished
-                                ? t("studentSubjectScoresUi.publishedTitle")
-                                : t("studentSubjectScoresUi.draftTitle")
+                          <button
+                            type="button"
+                            className="res-subject-toggle"
+                            aria-expanded={isOpen}
+                            onClick={() =>
+                              setOpenSubjectId(isOpen ? "" : subject.classSubjectId)
                             }
                           >
-                            {isPublished
-                              ? t("studentSubjectScoresUi.publishedPill")
-                              : t("studentSubjectScoresUi.inProgress")}
+                            <span className="res-subject-toggle__copy">
+                              <span
+                                className="res-subject-table__subject-name"
+                                title={subject.subject}
+                              >
+                                {subject.subject}
+                              </span>
+                              <span
+                                className={`res-scores-workflow-pill res-scores-workflow-pill--${
+                                  isPublished ? "published" : "draft"
+                                }`}
+                                title={
+                                  isPublished
+                                    ? t("studentSubjectScoresUi.publishedTitle")
+                                    : t("studentSubjectScoresUi.draftTitle")
+                                }
+                              >
+                                {isPublished
+                                  ? t("studentSubjectScoresUi.publishedPill")
+                                  : t("studentSubjectScoresUi.inProgress")}
+                              </span>
+                            </span>
+                            <span className="res-subject-toggle__aside">
+                              <strong
+                                className={
+                                  total != null && total > 0
+                                    ? "res-subject-table__total--ok"
+                                    : "res-subject-table__total--empty"
+                                }
+                              >
+                                {totalLabel}
+                              </strong>
+                              <span className="res-subject-toggle__chevron" aria-hidden>
+                                <svg viewBox="0 0 20 20" width="16" height="16" fill="none">
+                                  <path
+                                    d="M5 7.5 10 12.5 15 7.5"
+                                    stroke="currentColor"
+                                    strokeWidth="1.8"
+                                    strokeLinecap="round"
+                                    strokeLinejoin="round"
+                                  />
+                                </svg>
+                              </span>
+                            </span>
+                          </button>
+                        ) : (
+                          <span
+                            className="res-subject-table__subject-name"
+                            title={subject.subject}
+                          >
+                            {subjectCompactLabel({ name: subject.subject })}
                           </span>
-                        ) : null}
+                        )}
                       </th>
                       {subject.cells.map((cell) => {
                         if (!cell.assessmentId) {
@@ -891,7 +937,10 @@ export function StudentSubjectScoresPanel({
                           </td>
                         );
                       })}
-                      <td className="res-subject-table__total">
+                      <td
+                        className="res-subject-table__total"
+                        data-label={t("studentSubjectScoresUi.colTotal")}
+                      >
                         <strong
                           className={
                             total == null || total === 0

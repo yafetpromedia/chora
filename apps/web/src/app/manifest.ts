@@ -6,16 +6,19 @@ export default function manifest(): MetadataRoute.Manifest {
     name: `${BRAND_NAME} (${BRAND_NAME_AM})`,
     short_name: BRAND_NAME,
     description: BRAND_TAGLINE,
+    id: "/",
     start_url: "/",
+    scope: "/",
     display: "standalone",
     background_color: "#042f2e",
     theme_color: "#0f766e",
     lang: "en",
     icons: [
       {
-        src: "/brand/chora-favicon.png",
-        sizes: "64x64",
+        src: "/brand/chora-icon-192.png",
+        sizes: "192x192",
         type: "image/png",
+        purpose: "any",
       },
       {
         src: "/brand/favicon.png",

@@ -24,7 +24,12 @@ import {
   ReviewTeacherPhotoDto,
   SubmitTeacherPhotoDto,
 } from './dto/teacher-photo.dto';
-import { SetHomeroomGroupDto } from './dto/set-homeroom-group.dto';
+import {
+  HomeroomGroupNameDto,
+  SetHomeroomGroupDto,
+  SetHomeroomGroupLeaderDto,
+  SetHomeroomGroupsDto,
+} from './dto/set-homeroom-group.dto';
 import { UpdateTeacherDto } from './dto/update-teacher.dto';
 import { TeacherDashboardService } from './teacher-dashboard.service';
 import { TeacherScopeService } from './teacher-scope.service';
@@ -115,6 +120,81 @@ export class TeachersController {
   @Roles('teacher')
   myHomeroomStudents(@CurrentUser() user: AuthUser) {
     return this.teachersService.listHomeroomStudents(user.schoolId, user.id);
+  }
+
+  @Post('me/students/group-names')
+  @Roles('teacher')
+  addHomeroomGroupName(
+    @CurrentUser() user: AuthUser,
+    @Body() dto: HomeroomGroupNameDto,
+  ) {
+    return this.teachersService.addHomeroomGroupName(
+      user.schoolId,
+      user.id,
+      dto.name,
+    );
+  }
+
+  @Patch('me/students/group-names')
+  @Roles('teacher')
+  renameHomeroomGroupName(
+    @CurrentUser() user: AuthUser,
+    @Body() dto: HomeroomGroupNameDto,
+  ) {
+    return this.teachersService.renameHomeroomGroupName(
+      user.schoolId,
+      user.id,
+      dto.name,
+      dto.nextName ?? '',
+    );
+  }
+
+  @Post('me/students/group-names/auto-assign')
+  @Roles('teacher')
+  autoAssignHomeroomGroups(@CurrentUser() user: AuthUser) {
+    return this.teachersService.autoAssignHomeroomGroups(user.schoolId, user.id);
+  }
+
+  @Delete('me/students/group-names')
+  @Roles('teacher')
+  deleteHomeroomGroupName(
+    @CurrentUser() user: AuthUser,
+    @Query('name') name: string,
+  ) {
+    return this.teachersService.deleteHomeroomGroupName(
+      user.schoolId,
+      user.id,
+      name ?? '',
+    );
+  }
+
+  @Patch('me/students/group')
+  @Roles('teacher')
+  setHomeroomGroups(
+    @CurrentUser() user: AuthUser,
+    @Body() dto: SetHomeroomGroupsDto,
+  ) {
+    return this.teachersService.setHomeroomGroups(
+      user.schoolId,
+      user.id,
+      dto.studentProfileIds,
+      dto.group,
+    );
+  }
+
+  @Patch('me/students/:studentProfileId/group-leader')
+  @Roles('teacher')
+  setHomeroomGroupLeader(
+    @CurrentUser() user: AuthUser,
+    @Param('studentProfileId') studentProfileId: string,
+    @Body() dto: SetHomeroomGroupLeaderDto,
+  ) {
+    return this.teachersService.setHomeroomGroupLeader(
+      user.schoolId,
+      user.id,
+      studentProfileId,
+      dto.leader,
+    );
   }
 
   @Patch('me/students/:studentProfileId/group')

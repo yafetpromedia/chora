@@ -37,6 +37,7 @@ export function AttendancePermissionReview() {
   const [grades, setGrades] = useState<GradeWithSections[]>([]);
   const [gradeId, setGradeId] = useState("");
   const [sectionId, setSectionId] = useState("");
+  const [homeroomSectionId, setHomeroomSectionId] = useState("");
   const [requests, setRequests] = useState<AttendancePermissionRequest[]>([]);
   const [loading, setLoading] = useState(true);
   const [busyId, setBusyId] = useState<string | null>(null);
@@ -44,6 +45,22 @@ export function AttendancePermissionReview() {
   const [filter, setFilter] = useState<"PENDING" | "ALL">("PENDING");
 
   const selectedGrade = grades.find((g) => g.id === gradeId);
+  const fixedSectionId =
+    homeroomSectionId &&
+    selectedGrade?.sections.some((s) => s.id === homeroomSectionId)
+      ? homeroomSectionId
+      : selectedGrade?.sections.length === 1
+        ? selectedGrade.sections[0].id
+        : "";
+  const sectionChoices = fixedSectionId
+    ? (selectedGrade?.sections.filter((s) => s.id === fixedSectionId) ?? [])
+    : (selectedGrade?.sections ?? []);
+
+  useEffect(() => {
+    if (fixedSectionId && sectionId !== fixedSectionId) {
+      setSectionId(fixedSectionId);
+    }
+  }, [fixedSectionId, sectionId]);
 
   const formatDate = useCallback(
     (iso: string) => {
@@ -105,6 +122,7 @@ export function AttendancePermissionReview() {
       .then(([g, profile]) => {
         setGrades(g);
         const homeroom = profile?.homeroom;
+        setHomeroomSectionId(homeroom?.sectionId ?? "");
         const preferred =
           homeroom?.gradeId && g.some((x) => x.id === homeroom.gradeId)
             ? homeroom.gradeId
@@ -180,8 +198,17 @@ export function AttendancePermissionReview() {
           <select
             value={gradeId}
             onChange={(e) => {
-              setGradeId(e.target.value);
-              setSectionId("");
+              const next = e.target.value;
+              setGradeId(next);
+              const grade = grades.find((g) => g.id === next);
+              const locked =
+                homeroomSectionId &&
+                grade?.sections.some((s) => s.id === homeroomSectionId)
+                  ? homeroomSectionId
+                  : grade?.sections.length === 1
+                    ? grade.sections[0].id
+                    : "";
+              setSectionId(locked);
             }}
           >
             {grades.map((g) => (
@@ -193,9 +220,11 @@ export function AttendancePermissionReview() {
         </div>
         <div className="att-v4__field">
           <span>{t("attendancePermissionReviewUi.section")}</span>
-          <select value={sectionId} onChange={(e) => setSectionId(e.target.value)}>
-            <option value="">{t("attendancePermissionReviewUi.allSections")}</option>
-            {selectedGrade?.sections.map((s) => (
+          <select value={fixedSectionId || sectionId} onChange={(e) => setSectionId(e.target.value)}>
+            {fixedSectionId ? null : (
+              <option value="">{t("attendancePermissionReviewUi.allSections")}</option>
+            )}
+            {sectionChoices.map((s) => (
               <option key={s.id} value={s.id}>
                 {s.name}
               </option>

@@ -6,7 +6,7 @@ import { useRouter } from "next/navigation";
 import { AuthInput } from "@/components/auth/auth-input";
 import { LoginShell } from "@/components/auth/login-shell";
 import { useLocale } from "@/components/i18n/locale-provider";
-import { login, validateSchoolCode } from "@/lib/api";
+import { login, requestPasswordReset, validateSchoolCode } from "@/lib/api";
 import { persistAuthSession } from "@/lib/auth-session";
 import {
   AUTH_SCHOOL_JOIN_CODE_KEY,
@@ -18,7 +18,7 @@ import { persistSchoolBrand, readSchoolBrand } from "@/lib/school-brand";
 
 const REMEMBER_USER_KEY = "campusone_remember_username";
 
-type LoginStep = "school" | "credentials";
+type LoginStep = "school" | "credentials" | "forgot" | "forgot-sent";
 
 export default function LoginPage() {
   const { t } = useLocale();
@@ -28,6 +28,7 @@ export default function LoginPage() {
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [remember, setRemember] = useState(false);
+  const [resetUrl, setResetUrl] = useState("");
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
   const [restoringSchool, setRestoringSchool] = useState(true);
@@ -151,6 +152,27 @@ export default function LoginPage() {
     }
   }
 
+  async function onForgot(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const trimmedUser = username.trim();
+    if (trimmedUser.length < 3) {
+      setError(t("auth.forgotLead"));
+      return;
+    }
+    setLoading(true);
+    setError("");
+    setResetUrl("");
+    try {
+      const result = await requestPasswordReset(trimmedUser, schoolCode);
+      setResetUrl(result.resetUrl ?? "");
+      setStep("forgot-sent");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not send a reset link");
+    } finally {
+      setLoading(false);
+    }
+  }
+
   function backToSchoolStep() {
     clearRememberedSchool();
     setStep("school");
@@ -199,7 +221,7 @@ export default function LoginPage() {
             </button>
           </div>
         </form>
-      ) : (
+      ) : step === "credentials" ? (
         <form onSubmit={(e) => void onSignIn(e)} className="reg-form login-form">
           <div className="reg-form__step">
             <div className="login-form__school-bar">
@@ -247,6 +269,19 @@ export default function LoginPage() {
               />
             </div>
 
+            <div className="login-form__forgot">
+              <button
+                type="button"
+                className="login-form__link"
+                onClick={() => {
+                  setError("");
+                  setStep("forgot");
+                }}
+              >
+                {t("auth.forgotPassword")}
+              </button>
+            </div>
+
             <div className="login-form__row">
               <label className="login-form__remember">
                 <input
@@ -276,6 +311,78 @@ export default function LoginPage() {
             </button>
           </div>
         </form>
+      ) : step === "forgot" ? (
+        <form onSubmit={(e) => void onForgot(e)} className="reg-form login-form">
+          <div className="reg-form__step">
+            <div className="login-form__school-bar">
+              <div>
+                <p className="login-form__school-label">{t("auth.schoolVerified")}</p>
+                <p className="login-form__school-name">{schoolName}</p>
+                <p className="login-form__school-code">
+                  {t("auth.codeLabel", { code: schoolCode })}
+                </p>
+              </div>
+            </div>
+            <h2 className="reg-form__title">{t("auth.forgotTitle")}</h2>
+            <p className="login-form__lead">{t("auth.forgotLead")}</p>
+            <div className="reg-form__grid reg-form__grid--single login-form__fields">
+              <AuthInput
+                id="forgot-username"
+                label={t("auth.username")}
+                type="text"
+                icon="user"
+                variant="login"
+                autoComplete="username"
+                value={username}
+                onChange={setUsername}
+                required
+              />
+            </div>
+          </div>
+          <div className="reg-form__actions login-form__actions">
+            <button
+              type="button"
+              className="reg-form__back"
+              onClick={() => {
+                setError("");
+                setStep("credentials");
+              }}
+              disabled={loading}
+            >
+              {t("auth.back")}
+            </button>
+            <button type="submit" className="reg-form__next" disabled={loading}>
+              {loading ? t("auth.forgotSending") : t("auth.forgotSend")}
+            </button>
+          </div>
+        </form>
+      ) : (
+        <div className="reg-form login-form">
+          <div className="reg-form__step">
+            <h2 className="reg-form__title">{t("auth.forgotTitle")}</h2>
+            <p className="login-form__lead">
+              {resetUrl ? t("auth.forgotLocalLead") : t("auth.forgotSent")}
+            </p>
+            {resetUrl ? (
+              <Link href={resetUrl} className="reg-form__next login-form__reset-link">
+                {t("auth.forgotOpenLink")}
+              </Link>
+            ) : null}
+          </div>
+          <div className="reg-form__actions login-form__actions">
+            <button
+              type="button"
+              className="reg-form__back"
+              onClick={() => {
+                setError("");
+                setStep("credentials");
+              }}
+            >
+              {t("auth.forgotBack")}
+            </button>
+            <span />
+          </div>
+        </div>
       )}
     </LoginShell>
   );

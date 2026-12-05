@@ -105,7 +105,14 @@ export function RoleDashboard({ role }: Props) {
 
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
-  const [dashboard, setDashboard] = useState<Record<string, string | number> | null>(null);
+  const [dashboard, setDashboard] = useState<
+    | (Record<string, string | number> & {
+        classGroup?: string | null;
+        classGroupLeader?: string | null;
+        isClassGroupLeader?: boolean;
+      })
+    | null
+  >(null);
   const [attendance, setAttendance] = useState<AttendanceRecord[]>([]);
   const [results, setResults] = useState<ResultRecord[]>([]);
   const [announcements, setAnnouncements] = useState<Announcement[]>([]);
@@ -122,7 +129,13 @@ export function RoleDashboard({ role }: Props) {
   const stats = useMemo(() => {
     if (!dashboard) return [];
     return Object.entries(dashboard)
-      .filter(([key]) => key !== "day")
+      .filter(
+        ([key]) =>
+          key !== "day" &&
+          key !== "classGroup" &&
+          key !== "classGroupLeader" &&
+          key !== "isClassGroupLeader",
+      )
       .map(([key, value]) => {
         const config = STAT_LABELS[key];
         return {
@@ -175,6 +188,9 @@ export function RoleDashboard({ role }: Props) {
           apiFetch<
             Record<string, string | number> & {
               day?: AdminDayOverview;
+              classGroup?: string | null;
+              classGroupLeader?: string | null;
+              isClassGroupLeader?: boolean;
             }
           >("/dashboards/me"),
         );

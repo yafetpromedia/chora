@@ -23,12 +23,22 @@ export type UserProfile = {
     fan: string | null;
     dateOfBirth: Date | string | null;
     parentsCanViewResults: boolean;
+    classGroup: string | null;
+    classGroupLeader: string | null;
+    isClassGroupLeader: boolean;
   } | null;
   teacher: {
     homeroomGrade: string | null;
     homeroomSection: string | null;
+    subjects: { subject: string; grade: string; section: string | null }[];
   } | null;
-  children: { name: string; grade: string; section: string | null }[];
+  children: {
+    name: string;
+    grade: string;
+    section: string | null;
+    classGroup: string | null;
+    classGroupLeader: string | null;
+  }[];
 };
 
 export type UpdateProfilePayload = {

@@ -8,6 +8,7 @@ import {
   ExamScheduleStatus,
   Prisma,
   StudentRecordStatus,
+  UserRole,
 } from '@prisma/client';
 import { EmailService } from '../email/email.service';
 import { PrismaService } from '../prisma/prisma.service';
@@ -100,7 +101,88 @@ export class ExamSchedulesService {
       ? await this.resolveFocusGradeId(schoolId, viewer)
       : null;
 
-    return { ...row, focusGradeId };
+    const seating =
+      viewer && (viewer.role === 'student' || viewer.role === 'parent')
+        ? await this.findViewerSeat(schoolId, id, viewer)
+        : { hasSeating: false, mySeat: null };
+
+    return { ...row, focusGradeId, ...seating };
+  }
+
+  /** Room and seat for the signed-in student, or the parent's selected child. */
+  private async findViewerSeat(
+    schoolId: string,
+    scheduleId: string,
+    viewer: { userId: string; role: string; studentProfileId?: string },
+  ) {
+    const planCount = await this.prisma.examSeatingPlan.count({
+      where: { scheduleId, schoolId },
+    });
+    const studentProfileId = await this.resolveViewerStudentProfileId(
+      schoolId,
+      viewer,
+    );
+    if (!studentProfileId || planCount === 0) {
+      return { hasSeating: planCount > 0, mySeat: null };
+    }
+
+    const assignment = await this.prisma.examSeatingAssignment.findFirst({
+      where: {
+        schoolId,
+        studentProfileId,
+        room: { plan: { scheduleId, schoolId } },
+      },
+      orderBy: { createdAt: 'desc' },
+      select: {
+        seatNo: true,
+        room: {
+          select: {
+            name: true,
+            roomRef: true,
+            plan: { select: { title: true } },
+          },
+        },
+      },
+    });
+
+    if (!assignment) return { hasSeating: true, mySeat: null };
+
+    return {
+      hasSeating: true,
+      mySeat: {
+        roomName: assignment.room.name,
+        roomRef: assignment.room.roomRef,
+        seatNo: assignment.seatNo,
+        planTitle: assignment.room.plan.title,
+      },
+    };
+  }
+
+  private async resolveViewerStudentProfileId(
+    schoolId: string,
+    viewer: { userId: string; role: string; studentProfileId?: string },
+  ): Promise<string | null> {
+    if (viewer.role === 'student') {
+      const profile = await this.prisma.studentProfile.findFirst({
+        where: { userId: viewer.userId, schoolId },
+        select: { id: true },
+      });
+      return profile?.id ?? null;
+    }
+
+    if (viewer.role === 'parent' && viewer.studentProfileId) {
+      const link = await this.prisma.parentStudent.findFirst({
+        where: {
+          parentId: viewer.userId,
+          studentId: viewer.studentProfileId,
+          student: { schoolId },
+        },
+        select: { studentId: true },
+      });
+      return link?.studentId ?? null;
+    }
+
+    return null;
   }
 
   private async resolveFocusGradeId(
@@ -331,6 +413,13 @@ export class ExamSchedulesService {
         assignments: {
           orderBy: { seatNo: 'asc' as const },
         },
+        invigilators: {
+          select: {
+            userId: true,
+            examDate: true,
+            user: { select: { firstName: true, lastName: true } },
+          },
+        },
       },
       orderBy: { sortOrder: 'asc' as const },
     },
@@ -361,7 +450,7 @@ export class ExamSchedulesService {
     dto: CreateExamSeatingPlanDto,
   ) {
     await this.get(schoolId, scheduleId);
-    const rooms = this.normalizeRooms(dto.rooms);
+    const rooms = await this.normalizeRooms(schoolId, dto.rooms);
     const sourceGradeIds = await this.validateSourceGrades(
       schoolId,
       dto.sourceGradeIds,
@@ -396,6 +485,13 @@ export class ExamSchedulesService {
       });
 
       await this.persistAssignments(tx, schoolId, plan.rooms, distributed);
+      await this.persistInvigilators(
+        tx,
+        schoolId,
+        plan.rooms,
+        rooms,
+        await this.examDates(schoolId, scheduleId),
+      );
 
       return tx.examSeatingPlan.findFirstOrThrow({
         where: { id: plan.id },
@@ -411,7 +507,7 @@ export class ExamSchedulesService {
     dto: UpdateExamSeatingPlanDto,
   ) {
     await this.getSeatingPlan(schoolId, scheduleId, planId);
-    const rooms = this.normalizeRooms(dto.rooms);
+    const rooms = await this.normalizeRooms(schoolId, dto.rooms);
     const sourceGradeIds = await this.validateSourceGrades(
       schoolId,
       dto.sourceGradeIds,
@@ -455,6 +551,13 @@ export class ExamSchedulesService {
       });
 
       await this.persistAssignments(tx, schoolId, plan.rooms, distributed);
+      await this.persistInvigilators(
+        tx,
+        schoolId,
+        plan.rooms,
+        rooms,
+        await this.examDates(schoolId, scheduleId),
+      );
 
       return tx.examSeatingPlan.findFirstOrThrow({
         where: { id: planId },
@@ -473,23 +576,60 @@ export class ExamSchedulesService {
     return { ok: true };
   }
 
-  private normalizeRooms(rooms: ExamSeatingRoomInputDto[]) {
+  private async normalizeRooms(
+    schoolId: string,
+    rooms: ExamSeatingRoomInputDto[],
+  ) {
     if (!rooms?.length) {
       throw new BadRequestException('Add at least one exam room');
     }
-    return rooms.map((r, i) => {
+    const normalized = rooms.map((r, i) => {
       const name = r.name?.trim();
       if (!name) throw new BadRequestException(`Room ${i + 1} needs a name`);
       const capacity = Math.floor(Number(r.capacity ?? 33));
       if (!Number.isFinite(capacity) || capacity < 1) {
         throw new BadRequestException(`Room "${name}" needs capacity ≥ 1`);
       }
+      const teacherIds = [
+        ...new Set((r.teacherIds ?? []).map((id) => id.trim()).filter(Boolean)),
+      ];
+      const invigilatorsByDate = (r.invigilatorsByDate ?? [])
+        .map((day) => ({
+          examDate: day.examDate.trim().slice(0, 10),
+          teacherIds: [
+            ...new Set(day.teacherIds.map((id) => id.trim()).filter(Boolean)),
+          ],
+        }))
+        .filter((day) => /^\d{4}-\d{2}-\d{2}$/.test(day.examDate));
       return {
         name,
         roomRef: r.roomRef?.trim() || null,
         capacity,
+        teacherIds,
+        invigilatorsByDate,
       };
     });
+
+    const teacherIds = [
+      ...new Set([
+        ...normalized.flatMap((room) => room.teacherIds),
+        ...normalized.flatMap((room) =>
+          room.invigilatorsByDate.flatMap((day) => day.teacherIds),
+        ),
+      ]),
+    ];
+    if (teacherIds.length) {
+      const teachers = await this.prisma.user.findMany({
+        where: { schoolId, id: { in: teacherIds }, role: UserRole.teacher },
+        select: { id: true },
+      });
+      if (teachers.length !== teacherIds.length) {
+        throw new BadRequestException(
+          'One or more invigilators are not teachers at this school',
+        );
+      }
+    }
+    return normalized;
   }
 
   private async validateSourceGrades(schoolId: string, gradeIds: string[]) {
@@ -755,4 +895,110 @@ export class ExamSchedulesService {
       });
     }
   }
+
+  private async examDates(schoolId: string, scheduleId: string) {
+    const days = await this.prisma.examScheduleDay.findMany({
+      where: { scheduleId, schoolId, isStudyDay: false },
+      select: { examDate: true },
+      orderBy: { sortOrder: 'asc' },
+    });
+    return days.map((day) => day.examDate);
+  }
+
+  async setRoomInvigilators(
+    schoolId: string,
+    scheduleId: string,
+    planId: string,
+    roomId: string,
+    examDateRaw: string,
+    teacherIds: string[],
+  ) {
+    await this.getSeatingPlan(schoolId, scheduleId, planId);
+    const examDate = examDateRaw?.trim().slice(0, 10);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(examDate)) {
+      throw new BadRequestException('Choose an exam day');
+    }
+    const allowed = await this.examDates(schoolId, scheduleId);
+    if (!allowed.some((day) => dateKey(day) === examDate)) {
+      throw new BadRequestException('That day is not an exam day');
+    }
+    const room = await this.prisma.examSeatingRoom.findFirst({
+      where: { id: roomId, planId, schoolId },
+      select: { id: true },
+    });
+    if (!room) throw new NotFoundException('Exam room not found');
+    const uniqueTeachers = [...new Set(teacherIds.map((id) => id.trim()).filter(Boolean))];
+    if (uniqueTeachers.length) {
+      const teachers = await this.prisma.user.findMany({
+        where: { schoolId, id: { in: uniqueTeachers }, role: UserRole.teacher },
+        select: { id: true },
+      });
+      if (teachers.length !== uniqueTeachers.length) {
+        throw new BadRequestException(
+          'One or more invigilators are not teachers at this school',
+        );
+      }
+    }
+    const date = new Date(`${examDate}T00:00:00.000Z`);
+    await this.prisma.$transaction([
+      this.prisma.examRoomInvigilator.deleteMany({
+        where: { roomId, schoolId, examDate: date },
+      }),
+      ...(uniqueTeachers.length
+        ? [
+            this.prisma.examRoomInvigilator.createMany({
+              data: uniqueTeachers.map((userId) => ({
+                roomId,
+                schoolId,
+                userId,
+                examDate: date,
+              })),
+            }),
+          ]
+        : []),
+    ]);
+    return { examDate, teacherIds: uniqueTeachers };
+  }
+
+  private async persistInvigilators(
+    tx: Prisma.TransactionClient,
+    schoolId: string,
+    rooms: Array<{ id: string }>,
+    input: Array<{
+      teacherIds: string[];
+      invigilatorsByDate: Array<{ examDate: string; teacherIds: string[] }>;
+    }>,
+    examDates: Date[],
+  ) {
+    const data = rooms.flatMap((room, i) => {
+      const byDate = input[i]?.invigilatorsByDate ?? [];
+      const days =
+        byDate.length > 0
+          ? byDate.map((day) => ({
+              examDate: new Date(`${day.examDate}T00:00:00.000Z`),
+              teacherIds: day.teacherIds,
+            }))
+          : examDates.map((examDate) => ({
+              examDate,
+              teacherIds: input[i]?.teacherIds ?? [],
+            }));
+      return days.flatMap((day) =>
+        day.teacherIds.map((userId) => ({
+          roomId: room.id,
+          schoolId,
+          userId,
+          examDate: day.examDate,
+        })),
+      );
+    });
+    if (data.length === 0) return;
+    await tx.examRoomInvigilator.createMany({ data });
+  }
+}
+
+function dateKey(value: Date) {
+  const year = value.getUTCFullYear();
+  const month = String(value.getUTCMonth() + 1).padStart(2, '0');
+  const day = String(value.getUTCDate()).padStart(2, '0');
+  return `${year}-${month}-${day}`;
 }

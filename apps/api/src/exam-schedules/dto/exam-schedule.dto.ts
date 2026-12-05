@@ -111,6 +111,15 @@ export class ReplaceExamScheduleDaysDto {
   days!: ExamScheduleDayDto[];
 }
 
+export class ExamDayInvigilatorsDto {
+  @IsString()
+  examDate!: string;
+
+  @IsArray()
+  @IsString({ each: true })
+  teacherIds!: string[];
+}
+
 export class ExamSeatingRoomInputDto {
   @IsString()
   name!: string;
@@ -124,6 +133,26 @@ export class ExamSeatingRoomInputDto {
   @IsInt()
   @Min(1)
   capacity?: number;
+
+  @IsOptional()
+  @IsArray()
+  @IsString({ each: true })
+  teacherIds?: string[];
+
+  @IsOptional()
+  @IsArray()
+  @ValidateNested({ each: true })
+  @Type(() => ExamDayInvigilatorsDto)
+  invigilatorsByDate?: ExamDayInvigilatorsDto[];
+}
+
+export class SetExamInvigilatorsDto {
+  @IsString()
+  examDate!: string;
+
+  @IsArray()
+  @IsString({ each: true })
+  teacherIds!: string[];
 }
 
 export class CreateExamSeatingPlanDto {
@@ -169,4 +198,22 @@ export class UpdateExamSeatingPlanDto {
   @ValidateNested({ each: true })
   @Type(() => ExamSeatingRoomInputDto)
   rooms!: ExamSeatingRoomInputDto[];
+}
+
+export class ExamAttendanceMarkDto {
+  @IsString()
+  studentProfileId!: string;
+
+  @IsIn(['present', 'absent'])
+  status!: 'present' | 'absent';
+}
+
+export class SaveExamAttendanceDto {
+  @IsString()
+  examDate!: string;
+
+  @IsArray()
+  @ValidateNested({ each: true })
+  @Type(() => ExamAttendanceMarkDto)
+  marks!: ExamAttendanceMarkDto[];
 }

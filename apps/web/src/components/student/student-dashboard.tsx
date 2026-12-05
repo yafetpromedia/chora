@@ -16,7 +16,13 @@ import type { AppLocale } from "@/lib/i18n";
 
 type Props = {
   schoolName: string;
-  dashboard: Record<string, string | number> | null;
+  dashboard:
+    | (Record<string, string | number> & {
+        classGroup?: string | null;
+        classGroupLeader?: string | null;
+        isClassGroupLeader?: boolean;
+      })
+    | null;
   attendanceSummary: AttendanceSummary | null;
   attendance: AttendanceRecord[];
   results: ResultRecord[];
@@ -346,6 +352,23 @@ export function StudentDashboard({
             </div>
           </div>
         </header>
+
+        {typeof dashboard?.classGroup === "string" && dashboard.classGroup ? (
+          <section className="stu-group" aria-label={t("dash.classGroup")}>
+            <div>
+              <p>{t("dash.classGroup")}</p>
+              <strong>{dashboard.classGroup}</strong>
+            </div>
+            <div>
+              <p>{t("dash.groupLeader")}</p>
+              <strong>
+                {dashboard.isClassGroupLeader
+                  ? t("dash.youAreLeader")
+                  : dashboard.classGroupLeader || t("dash.noLeaderYet")}
+              </strong>
+            </div>
+          </section>
+        ) : null}
 
         <section className="stu-dash__kpis" aria-label={t("dash.shortcuts")}>
           <Link href="/student/attendance" className="stu-dash__kpi">

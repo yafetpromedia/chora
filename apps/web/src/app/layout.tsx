@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import { Figtree, Noto_Sans_Ethiopic } from "next/font/google";
 import { ChoraPreloader } from "@/components/chora-preloader";
+import { InstallChora } from "@/components/install-chora";
 import { LocaleProvider } from "@/components/i18n/locale-provider";
 import { PlatformAdminShortcut } from "@/components/platform-admin-shortcut";
 import {
@@ -95,6 +96,11 @@ export const metadata: Metadata = {
   },
   description: SITE_DESCRIPTION_DEFAULT,
   applicationName: SITE_NAME,
+  appleWebApp: {
+    capable: true,
+    title: SITE_NAME,
+    statusBarStyle: "black-translucent",
+  },
   authors: [{ name: "Awud Digitals", url: "https://awuddigitals.com" }],
   creator: "Awud Digitals",
   publisher: "Awud Digitals",
@@ -162,6 +168,7 @@ export default function RootLayout({
       <body className={`${figtree.className} antialiased locale-en`}>
         <LocaleProvider>
           <ChoraPreloader />
+          <InstallChora />
           <PlatformAdminShortcut />
           {children}
         </LocaleProvider>
