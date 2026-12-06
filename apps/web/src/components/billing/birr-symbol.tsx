@@ -1,32 +1,24 @@
-/** Ethiopian Birr (ETB) currency symbol */
+/** Ethiopian Birr, written as ETB. The symbol mark is not widely recognized. */
 export function BirrSymbol({
-  size = 22,
   className,
   bold = false,
+  label = true,
 }: {
   size?: number;
   className?: string;
   bold?: boolean;
+  /** Hide the code where the control already says ETB. */
+  label?: boolean;
 }) {
-  const classes = [
-    "bill-birr-mark",
-    bold ? "bill-birr-mark--bold" : "",
-    className,
-  ]
+  if (!label) return null;
+
+  const classes = ["bill-birr", bold ? "bill-birr--bold" : "", className]
     .filter(Boolean)
     .join(" ");
 
   return (
-    // eslint-disable-next-line @next/next/no-img-element
-    <img
-      src="/currency/ethiopian-birr-symbol.png"
-      alt=""
-      width={size}
-      height={size}
-      className={classes}
-      style={{ width: size, height: size, minWidth: size }}
-      aria-hidden
-      draggable={false}
-    />
+    <span className={classes}>
+      <span className="bill-birr__code">ETB</span>
+    </span>
   );
 }

@@ -28,6 +28,11 @@ export class UpdateProfileDto {
   @IsString()
   phone?: string;
 
+  /** Compressed image data URL, or empty to remove. */
+  @IsOptional()
+  @IsString()
+  photoUrl?: string;
+
   @IsOptional()
   @IsString()
   @MinLength(8)

@@ -229,11 +229,7 @@ export class TeacherScopeService {
     }
   }
 
-  async assertHomeroomTeacher(
-    schoolId: string,
-    userId: string,
-    role: string,
-  ) {
+  async assertHomeroomTeacher(schoolId: string, userId: string, role: string) {
     if (role !== UserRole.teacher) {
       return;
     }
@@ -274,9 +270,7 @@ export class TeacherScopeService {
     });
 
     if (!allowed) {
-      throw new ForbiddenException(
-        'You do not have access to this class',
-      );
+      throw new ForbiddenException('You do not have access to this class');
     }
   }
 
@@ -291,11 +285,7 @@ export class TeacherScopeService {
       },
     });
 
-    if (
-      !profile ||
-      profile.schoolId !== schoolId ||
-      !profile.homeroomGradeId
-    ) {
+    if (!profile || profile.schoolId !== schoolId || !profile.homeroomGradeId) {
       return [];
     }
 
@@ -315,17 +305,22 @@ export class TeacherScopeService {
     return [{ ...grade, sections }];
   }
 
+  /**
+   * Teachers mark only their homeroom. A section homeroom cannot open the
+   * whole grade. Returns the section that must be used, or null for every
+   * section in the grade.
+   */
   async assertHomeroomClassForAttendance(
     schoolId: string,
     userId: string,
     role: string,
     gradeId: string,
     sectionId?: string | null,
-  ) {
+  ): Promise<string | null> {
     await this.assertHomeroomTeacher(schoolId, userId, role);
 
     if (role !== UserRole.teacher) {
-      return;
+      return sectionId ?? null;
     }
 
     const profile = await this.prisma.teacherProfile.findUnique({
@@ -339,19 +334,24 @@ export class TeacherScopeService {
       );
     }
 
-    if (
-      profile.homeroomSectionId &&
-      sectionId &&
-      profile.homeroomSectionId !== sectionId
-    ) {
-      throw new ForbiddenException(
-        'Attendance is only for your homeroom section',
-      );
+    if (profile.homeroomSectionId) {
+      if (sectionId && profile.homeroomSectionId !== sectionId) {
+        throw new ForbiddenException(
+          'Attendance is only for your homeroom section',
+        );
+      }
+      return profile.homeroomSectionId;
     }
+
+    return sectionId ?? null;
   }
 
   async listGradesForTeacher(schoolId: string, userId: string) {
-    const scopes = await this.getClassScopes(schoolId, userId, UserRole.teacher);
+    const scopes = await this.getClassScopes(
+      schoolId,
+      userId,
+      UserRole.teacher,
+    );
     if (scopes === null) {
       return this.prisma.grade.findMany({
         where: { schoolId },
@@ -375,7 +375,9 @@ export class TeacherScopeService {
       const allowedSections = scopes
         .filter((s) => s.gradeId === g.id && s.sectionId)
         .map((s) => s.sectionId!);
-      const hasGradeWide = scopes.some((s) => s.gradeId === g.id && !s.sectionId);
+      const hasGradeWide = scopes.some(
+        (s) => s.gradeId === g.id && !s.sectionId,
+      );
       return {
         ...g,
         sections: hasGradeWide

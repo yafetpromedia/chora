@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef } from "react";
+import { createPortal } from "react-dom";
 
 export type AppToastTone = "success" | "error" | "warn";
 
@@ -19,7 +20,10 @@ export function AppToast({
   durationMs = 4000,
 }: Props) {
   const onDismissRef = useRef(onDismiss);
-  onDismissRef.current = onDismiss;
+
+  useEffect(() => {
+    onDismissRef.current = onDismiss;
+  }, [onDismiss]);
 
   useEffect(() => {
     if (!message || durationMs <= 0) return;
@@ -27,9 +31,9 @@ export function AppToast({
     return () => window.clearTimeout(id);
   }, [message, durationMs]);
 
-  if (!message) return null;
+  if (!message || typeof document === "undefined") return null;
 
-  return (
+  return createPortal(
     <div
       className={`app-toast app-toast--${tone}`}
       role={tone === "error" ? "alert" : "status"}
@@ -47,6 +51,7 @@ export function AppToast({
           ×
         </button>
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }

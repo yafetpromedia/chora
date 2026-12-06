@@ -24,6 +24,7 @@ import { SchoolModuleGuard } from '../common/guards/school-module.guard';
 import { SchoolTenantGuard } from '../common/guards/school-tenant.guard';
 import { SchoolPermission } from '../common/permissions/school-permissions';
 import {
+  CreateBranchAllocationDto,
   CreateEmployeeCompensationDto,
   CreatePayrollPeriodDto,
   PayrollAdjustmentDto,
@@ -105,13 +106,17 @@ export class PayrollController {
     return this.payroll.updateComponent(user.schoolId, id, dto);
   }
 
+  @Get('historical-source-gaps')
+  @Roles('admin', 'staff')
+  @RequirePermissions(SchoolPermission.PAYROLL_VIEW)
+  historicalSourceGaps(@CurrentUser() user: AuthUser) {
+    return this.payroll.listHistoricalSourceGaps(user.schoolId);
+  }
+
   @Get('employees/:userId/compensation')
   @Roles('admin', 'staff')
   @RequirePermissions(SchoolPermission.PAYROLL_VIEW)
-  listComp(
-    @CurrentUser() user: AuthUser,
-    @Param('userId') userId: string,
-  ) {
+  listComp(@CurrentUser() user: AuthUser, @Param('userId') userId: string) {
     return this.payroll.listCompensation(user.schoolId, userId);
   }
 
@@ -123,12 +128,18 @@ export class PayrollController {
     @Param('userId') userId: string,
     @Body() dto: CreateEmployeeCompensationDto,
   ) {
-    return this.payroll.createCompensation(
-      user.schoolId,
-      user.id,
-      userId,
-      dto,
-    );
+    return this.payroll.createCompensation(user.schoolId, user.id, userId, dto);
+  }
+
+  @Post('employees/:userId/branch-allocation')
+  @Roles('admin', 'staff')
+  @RequirePermissions(SchoolPermission.PAYROLL_SETTINGS)
+  createBranchAllocation(
+    @CurrentUser() user: AuthUser,
+    @Param('userId') userId: string,
+    @Body() dto: CreateBranchAllocationDto,
+  ) {
+    return this.payroll.createBranchAllocationVersion(user.schoolId, userId, dto);
   }
 
   @Get('periods')
@@ -233,12 +244,7 @@ export class PayrollController {
     @Param('snapshotId') snapshotId: string,
     @Body() dto: RecordPayrollPaymentDto,
   ) {
-    return this.payroll.recordPayment(
-      user.schoolId,
-      user.id,
-      snapshotId,
-      dto,
-    );
+    return this.payroll.recordPayment(user.schoolId, user.id, snapshotId, dto);
   }
 
   @Get('overtime-approvals')
@@ -276,11 +282,6 @@ export class PayrollController {
     if (!canSelf && !canManage) {
       throw new ForbiddenException('Insufficient permissions');
     }
-    return this.payroll.getPayslip(
-      user.schoolId,
-      id,
-      user.id,
-      canManage,
-    );
+    return this.payroll.getPayslip(user.schoolId, id, user.id, canManage);
   }
 }

@@ -2,8 +2,15 @@ import {
   Injectable,
   NotFoundException,
   BadRequestException,
+  Optional,
 } from '@nestjs/common';
-import { ExamScheduleStatus, Prisma, StudentRecordStatus } from '@prisma/client';
+import {
+  ExamScheduleStatus,
+  Prisma,
+  StudentRecordStatus,
+  UserRole,
+} from '@prisma/client';
+import { EmailService } from '../email/email.service';
 import { PrismaService } from '../prisma/prisma.service';
 import {
   CreateExamScheduleDto,
@@ -20,7 +27,10 @@ const dayInclude = {
       grade: { select: { id: true, name: true, sortOrder: true } },
       subject: { select: { id: true, name: true, code: true } },
     },
-    orderBy: [{ grade: { sortOrder: 'asc' as const } }, { sortOrder: 'asc' as const }],
+    orderBy: [
+      { grade: { sortOrder: 'asc' as const } },
+      { sortOrder: 'asc' as const },
+    ],
   },
 } satisfies Prisma.ExamScheduleDayInclude;
 
@@ -35,7 +45,10 @@ const scheduleInclude = {
 
 @Injectable()
 export class ExamSchedulesService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    @Optional() private readonly email?: EmailService,
+  ) {}
 
   async list(schoolId: string, academicYearId?: string) {
     return this.prisma.examSchedule.findMany({
@@ -88,7 +101,88 @@ export class ExamSchedulesService {
       ? await this.resolveFocusGradeId(schoolId, viewer)
       : null;
 
-    return { ...row, focusGradeId };
+    const seating =
+      viewer && (viewer.role === 'student' || viewer.role === 'parent')
+        ? await this.findViewerSeat(schoolId, id, viewer)
+        : { hasSeating: false, mySeat: null };
+
+    return { ...row, focusGradeId, ...seating };
+  }
+
+  /** Room and seat for the signed-in student, or the parent's selected child. */
+  private async findViewerSeat(
+    schoolId: string,
+    scheduleId: string,
+    viewer: { userId: string; role: string; studentProfileId?: string },
+  ) {
+    const planCount = await this.prisma.examSeatingPlan.count({
+      where: { scheduleId, schoolId },
+    });
+    const studentProfileId = await this.resolveViewerStudentProfileId(
+      schoolId,
+      viewer,
+    );
+    if (!studentProfileId || planCount === 0) {
+      return { hasSeating: planCount > 0, mySeat: null };
+    }
+
+    const assignment = await this.prisma.examSeatingAssignment.findFirst({
+      where: {
+        schoolId,
+        studentProfileId,
+        room: { plan: { scheduleId, schoolId } },
+      },
+      orderBy: { createdAt: 'desc' },
+      select: {
+        seatNo: true,
+        room: {
+          select: {
+            name: true,
+            roomRef: true,
+            plan: { select: { title: true } },
+          },
+        },
+      },
+    });
+
+    if (!assignment) return { hasSeating: true, mySeat: null };
+
+    return {
+      hasSeating: true,
+      mySeat: {
+        roomName: assignment.room.name,
+        roomRef: assignment.room.roomRef,
+        seatNo: assignment.seatNo,
+        planTitle: assignment.room.plan.title,
+      },
+    };
+  }
+
+  private async resolveViewerStudentProfileId(
+    schoolId: string,
+    viewer: { userId: string; role: string; studentProfileId?: string },
+  ): Promise<string | null> {
+    if (viewer.role === 'student') {
+      const profile = await this.prisma.studentProfile.findFirst({
+        where: { userId: viewer.userId, schoolId },
+        select: { id: true },
+      });
+      return profile?.id ?? null;
+    }
+
+    if (viewer.role === 'parent' && viewer.studentProfileId) {
+      const link = await this.prisma.parentStudent.findFirst({
+        where: {
+          parentId: viewer.userId,
+          studentId: viewer.studentProfileId,
+          student: { schoolId },
+        },
+        select: { studentId: true },
+      });
+      return link?.studentId ?? null;
+    }
+
+    return null;
   }
 
   private async resolveFocusGradeId(
@@ -151,7 +245,7 @@ export class ExamSchedulesService {
   }
 
   async update(schoolId: string, id: string, dto: UpdateExamScheduleDto) {
-    await this.get(schoolId, id);
+    const existing = await this.get(schoolId, id);
 
     if (dto.academicTermId) {
       const schedule = await this.prisma.examSchedule.findFirst({
@@ -167,23 +261,53 @@ export class ExamSchedulesService {
       if (!term) throw new NotFoundException('Academic term not found');
     }
 
-    return this.prisma.examSchedule.update({
+    const updated = await this.prisma.examSchedule.update({
       where: { id },
       data: {
         ...(dto.title !== undefined ? { title: dto.title.trim() } : {}),
         ...(dto.shiftLabel !== undefined
           ? { shiftLabel: dto.shiftLabel?.trim() || null }
           : {}),
-        ...(dto.notes !== undefined ? { notes: dto.notes?.trim() || null } : {}),
+        ...(dto.notes !== undefined
+          ? { notes: dto.notes?.trim() || null }
+          : {}),
         ...(dto.academicTermId !== undefined
           ? { academicTermId: dto.academicTermId || null }
           : {}),
-        ...(dto.status !== undefined
-          ? { status: dto.status as ExamScheduleStatus }
-          : {}),
+        ...(dto.status !== undefined ? { status: dto.status } : {}),
       },
       include: scheduleInclude,
     });
+
+    if (
+      existing.status !== ExamScheduleStatus.PUBLISHED &&
+      updated.status === ExamScheduleStatus.PUBLISHED
+    ) {
+      const dates = [...updated.days]
+        .map((day) => day.examDate)
+        .sort((a, b) => a.getTime() - b.getTime());
+      const formatDay = (day: Date) =>
+        day.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+      const dateRange =
+        dates.length === 0
+          ? ''
+          : dates.length === 1
+            ? formatDay(dates[0])
+            : `${formatDay(dates[0])} – ${formatDay(dates[dates.length - 1])}`;
+      try {
+        await this.email?.notifySchoolParents({
+          schoolId,
+          preference: 'examinationEnabled',
+          category: 'examination',
+          templateId: 'examination',
+          idempotencyPrefix: `exam-published:${updated.id}`,
+          vars: { title: updated.title, dateRange },
+        });
+      } catch {
+        // The timetable is already published.
+      }
+    }
+    return updated;
   }
 
   async remove(schoolId: string, id: string) {
@@ -229,7 +353,9 @@ export class ExamSchedulesService {
     }
 
     await this.prisma.$transaction(async (tx) => {
-      await tx.examScheduleDay.deleteMany({ where: { scheduleId: id, schoolId } });
+      await tx.examScheduleDay.deleteMany({
+        where: { scheduleId: id, schoolId },
+      });
 
       for (let i = 0; i < dto.days.length; i++) {
         const day = dto.days[i];
@@ -287,6 +413,13 @@ export class ExamSchedulesService {
         assignments: {
           orderBy: { seatNo: 'asc' as const },
         },
+        invigilators: {
+          select: {
+            userId: true,
+            examDate: true,
+            user: { select: { firstName: true, lastName: true } },
+          },
+        },
       },
       orderBy: { sortOrder: 'asc' as const },
     },
@@ -317,7 +450,7 @@ export class ExamSchedulesService {
     dto: CreateExamSeatingPlanDto,
   ) {
     await this.get(schoolId, scheduleId);
-    const rooms = this.normalizeRooms(dto.rooms);
+    const rooms = await this.normalizeRooms(schoolId, dto.rooms);
     const sourceGradeIds = await this.validateSourceGrades(
       schoolId,
       dto.sourceGradeIds,
@@ -327,6 +460,7 @@ export class ExamSchedulesService {
       schoolId,
       sourceGradeIds,
       rooms,
+      dto.distribution ?? 'mix',
     );
 
     return this.prisma.$transaction(async (tx) => {
@@ -351,6 +485,13 @@ export class ExamSchedulesService {
       });
 
       await this.persistAssignments(tx, schoolId, plan.rooms, distributed);
+      await this.persistInvigilators(
+        tx,
+        schoolId,
+        plan.rooms,
+        rooms,
+        await this.examDates(schoolId, scheduleId),
+      );
 
       return tx.examSeatingPlan.findFirstOrThrow({
         where: { id: plan.id },
@@ -366,7 +507,7 @@ export class ExamSchedulesService {
     dto: UpdateExamSeatingPlanDto,
   ) {
     await this.getSeatingPlan(schoolId, scheduleId, planId);
-    const rooms = this.normalizeRooms(dto.rooms);
+    const rooms = await this.normalizeRooms(schoolId, dto.rooms);
     const sourceGradeIds = await this.validateSourceGrades(
       schoolId,
       dto.sourceGradeIds,
@@ -376,6 +517,7 @@ export class ExamSchedulesService {
       schoolId,
       sourceGradeIds,
       rooms,
+      dto.distribution ?? 'mix',
     );
 
     return this.prisma.$transaction(async (tx) => {
@@ -384,8 +526,12 @@ export class ExamSchedulesService {
       await tx.examSeatingPlan.update({
         where: { id: planId },
         data: {
-          ...(dto.title !== undefined ? { title: dto.title.trim() || 'Exam seating' } : {}),
-          ...(dto.notes !== undefined ? { notes: dto.notes?.trim() || null } : {}),
+          ...(dto.title !== undefined
+            ? { title: dto.title.trim() || 'Exam seating' }
+            : {}),
+          ...(dto.notes !== undefined
+            ? { notes: dto.notes?.trim() || null }
+            : {}),
           sourceGradeIds,
           rooms: {
             create: rooms.map((room, i) => ({
@@ -405,6 +551,13 @@ export class ExamSchedulesService {
       });
 
       await this.persistAssignments(tx, schoolId, plan.rooms, distributed);
+      await this.persistInvigilators(
+        tx,
+        schoolId,
+        plan.rooms,
+        rooms,
+        await this.examDates(schoolId, scheduleId),
+      );
 
       return tx.examSeatingPlan.findFirstOrThrow({
         where: { id: planId },
@@ -413,33 +566,76 @@ export class ExamSchedulesService {
     });
   }
 
-  async removeSeatingPlan(schoolId: string, scheduleId: string, planId: string) {
+  async removeSeatingPlan(
+    schoolId: string,
+    scheduleId: string,
+    planId: string,
+  ) {
     await this.getSeatingPlan(schoolId, scheduleId, planId);
     await this.prisma.examSeatingPlan.delete({ where: { id: planId } });
     return { ok: true };
   }
 
-  private normalizeRooms(rooms: ExamSeatingRoomInputDto[]) {
+  private async normalizeRooms(
+    schoolId: string,
+    rooms: ExamSeatingRoomInputDto[],
+  ) {
     if (!rooms?.length) {
       throw new BadRequestException('Add at least one exam room');
     }
-    return rooms.map((r, i) => {
+    const normalized = rooms.map((r, i) => {
       const name = r.name?.trim();
       if (!name) throw new BadRequestException(`Room ${i + 1} needs a name`);
       const capacity = Math.floor(Number(r.capacity ?? 33));
       if (!Number.isFinite(capacity) || capacity < 1) {
         throw new BadRequestException(`Room "${name}" needs capacity ≥ 1`);
       }
+      const teacherIds = [
+        ...new Set((r.teacherIds ?? []).map((id) => id.trim()).filter(Boolean)),
+      ];
+      const invigilatorsByDate = (r.invigilatorsByDate ?? [])
+        .map((day) => ({
+          examDate: day.examDate.trim().slice(0, 10),
+          teacherIds: [
+            ...new Set(day.teacherIds.map((id) => id.trim()).filter(Boolean)),
+          ],
+        }))
+        .filter((day) => /^\d{4}-\d{2}-\d{2}$/.test(day.examDate));
       return {
         name,
         roomRef: r.roomRef?.trim() || null,
         capacity,
+        teacherIds,
+        invigilatorsByDate,
       };
     });
+
+    const teacherIds = [
+      ...new Set([
+        ...normalized.flatMap((room) => room.teacherIds),
+        ...normalized.flatMap((room) =>
+          room.invigilatorsByDate.flatMap((day) => day.teacherIds),
+        ),
+      ]),
+    ];
+    if (teacherIds.length) {
+      const teachers = await this.prisma.user.findMany({
+        where: { schoolId, id: { in: teacherIds }, role: UserRole.teacher },
+        select: { id: true },
+      });
+      if (teachers.length !== teacherIds.length) {
+        throw new BadRequestException(
+          'One or more invigilators are not teachers at this school',
+        );
+      }
+    }
+    return normalized;
   }
 
   private async validateSourceGrades(schoolId: string, gradeIds: string[]) {
-    const unique = [...new Set((gradeIds ?? []).map((id) => id.trim()).filter(Boolean))];
+    const unique = [
+      ...new Set((gradeIds ?? []).map((id) => id.trim()).filter(Boolean)),
+    ];
     if (unique.length === 0) {
       throw new BadRequestException('Select at least one source grade');
     }
@@ -457,6 +653,7 @@ export class ExamSchedulesService {
     schoolId: string,
     sourceGradeIds: string[],
     rooms: Array<{ name: string; roomRef: string | null; capacity: number }>,
+    distribution: 'mix' | 'name' | 'section' | 'results' | 'random',
   ) {
     const students = await this.prisma.studentProfile.findMany({
       where: {
@@ -467,7 +664,7 @@ export class ExamSchedulesService {
       select: {
         id: true,
         middleName: true,
-        grade: { select: { name: true } },
+        grade: { select: { name: true, sortOrder: true } },
         section: { select: { name: true } },
         gradeId: true,
         sectionId: true,
@@ -476,7 +673,9 @@ export class ExamSchedulesService {
     });
 
     if (students.length === 0) {
-      throw new BadRequestException('No active students in the selected grades');
+      throw new BadRequestException(
+        'No active students in the selected grades',
+      );
     }
 
     const totalCapacity = rooms.reduce((sum, r) => sum + r.capacity, 0);
@@ -492,7 +691,36 @@ export class ExamSchedulesService {
       gradeLabel: string;
       sectionLabel: string | null;
       groupKey: string;
+      gradeSort: number;
+      score: number | null;
     };
+
+    const averages = new Map<string, number>();
+    if (distribution === 'results') {
+      const scores = await this.prisma.studentAssessmentScore.findMany({
+        where: {
+          studentProfileId: { in: students.map((s) => s.id) },
+          assessment: { schoolId },
+        },
+        select: {
+          studentProfileId: true,
+          score: true,
+          assessment: { select: { maxScore: true } },
+        },
+      });
+      const totals = new Map<string, { sum: number; count: number }>();
+      for (const row of scores) {
+        const max = row.assessment.maxScore;
+        if (!max || max <= 0) continue;
+        const entry = totals.get(row.studentProfileId) ?? { sum: 0, count: 0 };
+        entry.sum += (row.score / max) * 100;
+        entry.count += 1;
+        totals.set(row.studentProfileId, entry);
+      }
+      for (const [id, entry] of totals) {
+        if (entry.count > 0) averages.set(id, entry.sum / entry.count);
+      }
+    }
 
     const pool: SeatStudent[] = students.map((s) => {
       const studentName = [s.user.firstName, s.middleName, s.user.lastName]
@@ -507,39 +735,110 @@ export class ExamSchedulesService {
         gradeLabel: s.grade.name,
         sectionLabel: s.section?.name ?? null,
         groupKey: `${s.gradeId}|${s.sectionId ?? 'none'}`,
+        gradeSort: s.grade.sortOrder,
+        score: averages.get(s.id) ?? null,
       };
     });
 
-    const groups = new Map<string, SeatStudent[]>();
-    for (const s of pool) {
-      const list = groups.get(s.groupKey) ?? [];
-      list.push(s);
-      groups.set(s.groupKey, list);
-    }
-    for (const list of groups.values()) {
-      list.sort((a, b) => a.studentName.localeCompare(b.studentName));
+    const byName = (a: SeatStudent, b: SeatStudent) =>
+      a.studentName.localeCompare(b.studentName);
+    const buckets = rooms.map(() => [] as SeatStudent[]);
+    const keepOrder =
+      distribution === 'results' || distribution === 'section';
+
+    if (distribution === 'name') {
+      this.packRooms(
+        [...pool].sort(byName),
+        rooms,
+        buckets,
+      );
+    } else if (distribution === 'section') {
+      const ordered = [...pool].sort(
+        (a, b) =>
+          a.gradeSort - b.gradeSort ||
+          a.gradeLabel.localeCompare(b.gradeLabel) ||
+          (a.sectionLabel ?? '').localeCompare(b.sectionLabel ?? '') ||
+          byName(a, b),
+      );
+      this.packRooms(ordered, rooms, buckets);
+    } else if (distribution === 'results') {
+      const ordered = [...pool].sort((a, b) => {
+        if (a.score == null && b.score == null) return byName(a, b);
+        if (a.score == null) return 1;
+        if (b.score == null) return -1;
+        return b.score - a.score || byName(a, b);
+      });
+      this.spreadQueues([ordered], rooms, buckets);
+    } else if (distribution === 'random') {
+      this.spreadQueues([this.shuffle(pool)], rooms, buckets);
+    } else {
+      const groups = new Map<string, SeatStudent[]>();
+      for (const student of pool) {
+        const list = groups.get(student.groupKey) ?? [];
+        list.push(student);
+        groups.set(student.groupKey, list);
+      }
+      for (const list of groups.values()) list.sort(byName);
+      this.spreadQueues([...groups.values()], rooms, buckets);
     }
 
-    const groupQueues = [...groups.values()];
-    const roomBuckets: SeatStudent[][] = rooms.map(() => []);
-    const roomFill = rooms.map(() => 0);
+    return buckets.map((bucket) => {
+      const rows = keepOrder ? bucket : [...bucket].sort(byName);
+      return rows.map((s, i) => ({
+        studentProfileId: s.studentProfileId,
+        studentName: s.studentName,
+        gradeLabel: s.gradeLabel,
+        sectionLabel: s.sectionLabel,
+        seatNo: i + 1,
+      }));
+    });
+  }
+
+  private packRooms<T>(
+    ordered: T[],
+    rooms: Array<{ capacity: number }>,
+    buckets: T[][],
+  ) {
+    let roomIndex = 0;
+    for (const student of ordered) {
+      while (
+        roomIndex < rooms.length &&
+        buckets[roomIndex].length >= rooms[roomIndex].capacity
+      ) {
+        roomIndex += 1;
+      }
+      if (roomIndex >= rooms.length) {
+        throw new BadRequestException(
+          'Could not place all students — increase capacity or add rooms',
+        );
+      }
+      buckets[roomIndex].push(student);
+    }
+  }
+
+  private spreadQueues<T>(
+    queues: T[][],
+    rooms: Array<{ capacity: number }>,
+    buckets: T[][],
+  ) {
+    const roomFill = rooms.map((_, index) => buckets[index].length);
     let roomCursor = 0;
-    let remaining = pool.length;
+    let remaining = queues.reduce((sum, queue) => sum + queue.length, 0);
+    const pending = queues.map((queue) => [...queue]);
 
     while (remaining > 0) {
       let placed = false;
-      for (let g = 0; g < groupQueues.length; g++) {
-        const queue = groupQueues[g];
+      for (const queue of pending) {
         if (queue.length === 0) continue;
-
         let attempts = 0;
         while (attempts < rooms.length) {
           const idx = roomCursor % rooms.length;
           roomCursor += 1;
           attempts += 1;
           if (roomFill[idx] >= rooms[idx].capacity) continue;
-          const student = queue.shift()!;
-          roomBuckets[idx].push(student);
+          const student = queue.shift();
+          if (!student) break;
+          buckets[idx].push(student);
           roomFill[idx] += 1;
           remaining -= 1;
           placed = true;
@@ -553,19 +852,17 @@ export class ExamSchedulesService {
         );
       }
     }
+  }
 
-    return roomBuckets.map((bucket) => {
-      const sorted = [...bucket].sort((a, b) =>
-        a.studentName.localeCompare(b.studentName),
-      );
-      return sorted.map((s, i) => ({
-        studentProfileId: s.studentProfileId,
-        studentName: s.studentName,
-        gradeLabel: s.gradeLabel,
-        sectionLabel: s.sectionLabel,
-        seatNo: i + 1,
-      }));
-    });
+  private shuffle<T>(items: T[]) {
+    const copy = [...items];
+    for (let i = copy.length - 1; i > 0; i -= 1) {
+      const j = Math.floor(Math.random() * (i + 1));
+      const current = copy[i];
+      copy[i] = copy[j];
+      copy[j] = current;
+    }
+    return copy;
   }
 
   private async persistAssignments(
@@ -598,4 +895,110 @@ export class ExamSchedulesService {
       });
     }
   }
+
+  private async examDates(schoolId: string, scheduleId: string) {
+    const days = await this.prisma.examScheduleDay.findMany({
+      where: { scheduleId, schoolId, isStudyDay: false },
+      select: { examDate: true },
+      orderBy: { sortOrder: 'asc' },
+    });
+    return days.map((day) => day.examDate);
+  }
+
+  async setRoomInvigilators(
+    schoolId: string,
+    scheduleId: string,
+    planId: string,
+    roomId: string,
+    examDateRaw: string,
+    teacherIds: string[],
+  ) {
+    await this.getSeatingPlan(schoolId, scheduleId, planId);
+    const examDate = examDateRaw?.trim().slice(0, 10);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(examDate)) {
+      throw new BadRequestException('Choose an exam day');
+    }
+    const allowed = await this.examDates(schoolId, scheduleId);
+    if (!allowed.some((day) => dateKey(day) === examDate)) {
+      throw new BadRequestException('That day is not an exam day');
+    }
+    const room = await this.prisma.examSeatingRoom.findFirst({
+      where: { id: roomId, planId, schoolId },
+      select: { id: true },
+    });
+    if (!room) throw new NotFoundException('Exam room not found');
+    const uniqueTeachers = [...new Set(teacherIds.map((id) => id.trim()).filter(Boolean))];
+    if (uniqueTeachers.length) {
+      const teachers = await this.prisma.user.findMany({
+        where: { schoolId, id: { in: uniqueTeachers }, role: UserRole.teacher },
+        select: { id: true },
+      });
+      if (teachers.length !== uniqueTeachers.length) {
+        throw new BadRequestException(
+          'One or more invigilators are not teachers at this school',
+        );
+      }
+    }
+    const date = new Date(`${examDate}T00:00:00.000Z`);
+    await this.prisma.$transaction([
+      this.prisma.examRoomInvigilator.deleteMany({
+        where: { roomId, schoolId, examDate: date },
+      }),
+      ...(uniqueTeachers.length
+        ? [
+            this.prisma.examRoomInvigilator.createMany({
+              data: uniqueTeachers.map((userId) => ({
+                roomId,
+                schoolId,
+                userId,
+                examDate: date,
+              })),
+            }),
+          ]
+        : []),
+    ]);
+    return { examDate, teacherIds: uniqueTeachers };
+  }
+
+  private async persistInvigilators(
+    tx: Prisma.TransactionClient,
+    schoolId: string,
+    rooms: Array<{ id: string }>,
+    input: Array<{
+      teacherIds: string[];
+      invigilatorsByDate: Array<{ examDate: string; teacherIds: string[] }>;
+    }>,
+    examDates: Date[],
+  ) {
+    const data = rooms.flatMap((room, i) => {
+      const byDate = input[i]?.invigilatorsByDate ?? [];
+      const days =
+        byDate.length > 0
+          ? byDate.map((day) => ({
+              examDate: new Date(`${day.examDate}T00:00:00.000Z`),
+              teacherIds: day.teacherIds,
+            }))
+          : examDates.map((examDate) => ({
+              examDate,
+              teacherIds: input[i]?.teacherIds ?? [],
+            }));
+      return days.flatMap((day) =>
+        day.teacherIds.map((userId) => ({
+          roomId: room.id,
+          schoolId,
+          userId,
+          examDate: day.examDate,
+        })),
+      );
+    });
+    if (data.length === 0) return;
+    await tx.examRoomInvigilator.createMany({ data });
+  }
+}
+
+function dateKey(value: Date) {
+  const year = value.getUTCFullYear();
+  const month = String(value.getUTCMonth() + 1).padStart(2, '0');
+  const day = String(value.getUTCDate()).padStart(2, '0');
+  return `${year}-${month}-${day}`;
 }

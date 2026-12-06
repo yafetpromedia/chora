@@ -457,6 +457,12 @@
   color: var(--lite-black);
 }
 
+a.reg-form__back {
+  display: inline-flex;
+  align-items: center;
+  text-decoration: none;
+}
+
 .reg-form__next,
 .reg-form__actions .auth-page-submit {
   min-height: 48px;
@@ -1138,8 +1144,56 @@
   text-decoration: underline;
 }
 
+.login-form__forgot {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: -0.15rem;
+}
+
+button.login-form__link {
+  border: none;
+  background: none;
+  padding: 0;
+  cursor: pointer;
+  font: inherit;
+}
+
+.login-form__reset-link {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  margin-top: 0.85rem;
+  text-decoration: none;
+  text-align: center;
+}
+
 .login-form__actions {
   margin-top: 1rem;
+}
+
+/* The shared mobile rule pins every form's buttons to the bottom of the
+   scroll box. On the short sign-in card that pin sits on top of the
+   password field, so the box disappears. Keep these buttons in normal flow. */
+@media (max-width: 1023px) {
+  .login-form .reg-form__actions,
+  .login-form__actions {
+    position: static;
+    z-index: auto;
+    margin: 0.85rem 0 0;
+    padding: 0;
+    background: none;
+  }
+
+  .login-form .auth-input-field {
+    position: relative;
+    z-index: 1;
+  }
+
+  .login-form .auth-input--login {
+    display: block;
+    height: 46px;
+    min-height: 46px;
+  }
 }
 
 .login-form__actions .reg-form__next {
@@ -1182,6 +1236,18 @@
 
 /* Phone/tablet: full-width form — desktop seam clip applies only from 1024px */
 @media (max-width: 1023px) {
+  /* overflow-x: clip/hidden on the shell turns into a scroll box and
+     traps the page. Let the phone scroll the document instead. */
+  .reg-scene--login,
+  .reg-scene--login .login-split,
+  .reg-scene--login .login-split__panel,
+  .reg-scene--login .reg-panel {
+    height: auto;
+    min-height: 100dvh;
+    max-height: none;
+    overflow: visible;
+  }
+
   .login-split__panel .reg-top,
   .login-split__panel .reg-main--login {
     width: 100%;

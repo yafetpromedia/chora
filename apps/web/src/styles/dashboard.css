@@ -188,6 +188,13 @@
   font-size: 1rem;
   background: var(--brand-surface);
   margin-bottom: 0.75rem;
+  color: var(--brand-teal-dark);
+}
+
+.dash-stat-icon svg,
+.dash-empty-icon svg {
+  width: 1.15rem;
+  height: 1.15rem;
 }
 
 .dash-stat-label {
@@ -2692,6 +2699,27 @@
   font-weight: 700;
 }
 
+.promo-place__tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.6rem;
+  margin: 0.75rem 0 1rem;
+}
+
+.promo-place__grade {
+  margin-top: 1.25rem;
+}
+
+.promo-place__grade-title {
+  margin: 0 0 0.5rem;
+  font-size: 1rem;
+}
+
+.promo-place__picked td {
+  background: rgba(15, 118, 110, 0.08);
+}
+
 .att-admin-section {
   margin-top: 1.5rem;
   padding-top: 1.25rem;
@@ -3471,16 +3499,25 @@
 }
 
 @media (max-width: 1023px) {
-  .dash-shell--pro {
-    height: 100dvh;
-    /* Avoid overflow:hidden on shell — it clips position:fixed sidebar on mobile Safari */
+  /* The page itself scrolls. A 100dvh shell with overflow hidden on the
+     main column trapped the gesture: the inner scroller never received it,
+     so long pages felt stuck. */
+  .dash-shell--pro,
+  .dash-shell--pro.dash-shell--tabs {
+    height: auto;
+    min-height: 100dvh;
+    max-height: none;
+    overflow: visible;
   }
 
-  .dash-main--pro {
-    flex: 1;
+  .dash-main--pro,
+  .dash-shell--tabs .dash-main--pro {
+    flex: 1 1 auto;
     min-width: 0;
+    height: auto;
+    max-height: none;
     min-height: 0;
-    overflow: hidden;
+    overflow: visible;
   }
 
   .dash-shell--pro.dash-shell--nav-open .dash-main--pro {
@@ -3693,7 +3730,7 @@
 
 .dash-notify-row .dash-notify-item {
   border-bottom: 0;
-  padding-right: 2.4rem;
+  padding-right: 5.5rem;
 }
 
 .dash-notify-row .dash-notify-action {
@@ -3701,10 +3738,33 @@
   padding-right: 2.4rem;
 }
 
-.dash-notify-dismiss {
+.dash-notify-actions {
   position: absolute;
-  top: 0.45rem;
-  right: 0.45rem;
+  top: 0.4rem;
+  right: 0.4rem;
+  display: flex;
+  align-items: center;
+  gap: 0.2rem;
+}
+
+.dash-notify-mark {
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--brand-teal-dark);
+  font-size: 0.68rem;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+  padding: 0.28rem 0.5rem;
+  cursor: pointer;
+}
+
+.dash-notify-mark:hover {
+  background: rgba(42, 111, 111, 0.1);
+}
+
+.dash-notify-dismiss {
   width: 1.6rem;
   height: 1.6rem;
   border: 0;
@@ -3887,6 +3947,16 @@
   overflow-x: hidden;
   overscroll-behavior: contain;
   -webkit-overflow-scrolling: touch;
+}
+
+@media (max-width: 1023px) {
+  .dash-content--pro,
+  .dash-shell--tabs .dash-content--pro {
+    height: auto;
+    max-height: none;
+    overflow: visible;
+    overscroll-behavior: auto;
+  }
 }
 
 @media (min-width: 1024px) {

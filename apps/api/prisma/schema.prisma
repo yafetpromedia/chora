@@ -104,6 +104,12 @@ enum Gender {
   OTHER
 }
 
+enum TeacherPhotoReviewStatus {
+  NONE
+  PENDING
+  REJECTED
+}
+
 enum GradePreset {
   GRADES_1_8
   GRADES_9_12
@@ -137,6 +143,12 @@ enum PaymentStatus {
   PENDING
   COMPLETED
   FAILED
+}
+
+/// BRANCH is one campus. UNATTRIBUTED means the receipt has no campus, including historical receipts.
+enum PaymentBranchAttribution {
+  UNATTRIBUTED
+  BRANCH
 }
 
 enum ResultWorkflowStatus {
@@ -249,6 +261,8 @@ model School {
   gradePreset           GradePreset?
   curriculumPackageKey  String?
   attendanceMode        AttendanceMode @default(DAILY)
+  /// Days with no school — not expected for attendance marking (default Sat+Sun).
+  weekendDays           Weekday[]      @default([SATURDAY, SUNDAY])
   /// Staff attendance expected check-in (HH:mm, school-local intent).
   staffCheckInTime      String         @default("08:00")
   /// Staff attendance expected check-out (HH:mm).
@@ -300,12 +314,16 @@ model School {
   admissionPlacementRules AdmissionPlacementRule[]
   feeTypes       FeeType[]
   feeSchedules   FeeSchedule[]
+  branches       Branch[]
+  employeeBranchAllocations EmployeeBranchAllocation[]
   roleTemplates  RoleTemplate[]
   platformInvoices PlatformInvoice[]
   platformPaymentProofs PlatformPaymentProof[]
   couponRedemptions CouponRedemption[]
   supportTickets   SupportTicket[]
   scoreCorrections ScoreCorrectionRequest[]
+  emailPreference  SchoolEmailPreference?
+  emailDeliveries  EmailDelivery[]
   createdAt      DateTime       @default(now())
   updatedAt      DateTime       @updatedAt
 }
@@ -600,6 +618,10 @@ model User {
   username        String
   email           String              @unique
   phone           String?
+  photoUrl        String?             @db.Text
+  fayedaFan       String?
+  fayedaFcn       String?
+  fayedaVerifiedAt DateTime?
   firstName       String
   lastName        String
   externalRef     String?
@@ -608,8 +630,12 @@ model User {
   teacherProfile  TeacherProfile?
   parentLinks          ParentStudent[]      @relation("ParentUser")
   parentNotifications  ParentNotification[] @relation("ParentNotifications")
+  parentEmailPreference ParentEmailPreference?
   staffNotifications   StaffNotification[]  @relation("StaffNotifications")
   attendanceMarks      AttendanceRecord[]   @relation("AttendanceMarkedBy")
+  examAttendanceMarks  ExamAttendanceMark[] @relation("ExamAttendanceMarkedBy")
+  examRoomInvigilations ExamRoomInvigilator[] @relation("ExamRoomInvigilator")
+  examRoomAttendance    ExamRoomAttendance[]  @relation("ExamRoomAttendanceMarkedBy")
   attendanceConcernsReported AttendanceConcern[] @relation("AttendanceConcernReporter")
   attendanceConcernsResolved AttendanceConcern[] @relation("AttendanceConcernResolver")
   attendanceConcernAudits    AttendanceConcernAuditEvent[] @relation("AttendanceConcernAuditActor")
@@ -621,10 +647,12 @@ model User {
   leaveRequestsReviewed    LeaveRequest[]          @relation("LeaveRequestReviewedBy")
   leaveBalances            LeaveBalance[]
   staffQrCredential        StaffQrCredential?
+  authSessions             AuthSession[]
   employeeProfile          EmployeeProfile?
   supervisedEmployees      EmployeeProfile[]  @relation("EmployeeSupervisor")
   employmentHistoriesChanged EmploymentHistory[] @relation("EmploymentHistoryChangedBy")
   compensations            EmployeeCompensation[] @relation("EmployeeCompensationSubject")
+  employeeBranchAllocations EmployeeBranchAllocation[]
   compensationsApproved    EmployeeCompensation[] @relation("EmployeeCompensationApprovedBy")
   payrollRunsApproved      PayrollRun[]           @relation("PayrollRunApprovedBy")
   payrollAdjustmentsCreated PayrollAdjustment[]   @relation("PayrollAdjustmentCreatedBy")
@@ -660,6 +688,24 @@ model User {
   @@index([schoolId, role])
   @@index([schoolId, staffRole])
   @@index([phone])
+}
+
+/// A signed-in browser or device. Revoking a row ends that sign-in.
+model AuthSession {
+  id           String    @id
+  userId       String
+  user         User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  schoolId     String
+  refreshHash  String
+  userAgent    String?   @db.Text
+  ip           String?
+  deviceLabel  String
+  createdAt    DateTime  @default(now())
+  lastSeenAt   DateTime  @default(now())
+  expiresAt    DateTime
+  revokedAt    DateTime?
+
+  @@index([userId, revokedAt])
 }
 
 enum AdmissionStatus {
@@ -740,6 +786,10 @@ model StudentProfile {
   phone              String?
   fayedaVerifiedAt   DateTime?
   cardCode           String?
+  /// Homeroom learning group label (e.g. A, B, Advanced) set by homeroom teacher.
+  homeroomGroup      String?
+  /// True when this student leads their homeroomGroup. One leader per group.
+  homeroomGroupLeader Boolean @default(false)
   /// Shown to admins while student has not changed their portal password.
   portalTempPassword String?
   /// When false, linked parents cannot view results or report cards.
@@ -762,6 +812,8 @@ model StudentProfile {
   classworkSubmissions ClassworkSubmission[]
   attendancePermissionRequests AttendancePermissionRequest[]
   examSeatingAssignments ExamSeatingAssignment[]
+  examAttendanceMarks    ExamAttendanceMark[]
+  examRoomAttendance     ExamRoomAttendance[]
   scoreCorrections       ScoreCorrectionRequest[]
   attendanceConcerns     AttendanceConcern[]
 
@@ -1330,10 +1382,15 @@ model EmployeeCompensation {
   reason           String
   approvedById     String?
   approvedBy       User?                      @relation("EmployeeCompensationApprovedBy", fields: [approvedById], references: [id], onDelete: SetNull)
+  /// Set when an approved historical snapshot has no source id and this version covers that period end.
+  historyLocked    Boolean                    @default(false)
+  historyLockReason String?
   lines            EmployeeCompensationLine[]
+  payrollSnapshots PayrollEmployeeSnapshot[]
   createdAt        DateTime                   @default(now())
   updatedAt        DateTime                   @updatedAt
 
+  @@unique([id, effectiveFrom])
   @@index([schoolId, userId, effectiveFrom])
   @@index([schoolId, effectiveFrom])
 }
@@ -1453,6 +1510,7 @@ model PayrollRun {
   createdAt       DateTime           @default(now())
   updatedAt       DateTime           @updatedAt
 
+  @@unique([id, periodId])
   @@index([schoolId, status])
   @@index([periodId])
 }
@@ -1461,14 +1519,27 @@ model PayrollEmployeeSnapshot {
   id               String        @id @default(cuid())
   schoolId         String
   runId            String
-  run              PayrollRun    @relation(fields: [runId], references: [id], onDelete: Cascade)
+  payPeriodId      String
+  run              PayrollRun    @relation(fields: [runId, payPeriodId], references: [id, periodId], onDelete: Cascade)
   userId           String
+  paySlot          String        @default("primary")
+  compensationId   String?
+  compensation     EmployeeCompensation? @relation(fields: [compensationId, compensationEffectiveFrom], references: [id, effectiveFrom], onDelete: Restrict)
+  compensationEffectiveFrom DateTime? @db.Date
+  sourceAllocationId String?
+  sourceAllocation EmployeeBranchAllocation? @relation(fields: [sourceAllocationId, sourceAllocationEffectiveFrom], references: [id, effectiveFrom], onDelete: Restrict)
+  sourceAllocationEffectiveFrom DateTime? @db.Date
   employeeCode     String
   employeeName     String
   positionName     String?
   departmentName   String?
   payFrequency     PayFrequency
   basicCents       Int
+  capturedBasicAmountCents Int?
+  capturedHourlyRateCents Int?
+  capturedDailyRateCents Int?
+  capturedWorkedMinutes Int?
+  capturedPayableDays Int?
   grossCents       Int
   deductionCents   Int
   netCents         Int
@@ -1478,6 +1549,7 @@ model PayrollEmployeeSnapshot {
   leaveDaysPaid    Int           @default(0)
   leaveDaysUnpaid  Int           @default(0)
   lines            PayrollLine[]
+  costAllocations  PayrollCostAllocation[]
   payslip          Payslip?
   payment          PayrollPayment?
   createdAt        DateTime      @default(now())
@@ -1485,6 +1557,7 @@ model PayrollEmployeeSnapshot {
   @@unique([runId, userId])
   @@index([schoolId, runId])
   @@index([userId])
+  @@index([payPeriodId, userId])
 }
 
 model PayrollLine {
@@ -1984,14 +2057,22 @@ model PlatformSettings {
   updatedAt             DateTime         @updatedAt
 }
 
+/// Which civil calendar the school uses when labeling this academic year.
+enum AcademicCalendarSystem {
+  ETHIOPIAN
+  GREGORIAN
+}
+
 model AcademicYear {
-  id        String        @id @default(cuid())
-  schoolId  String
-  school    School        @relation(fields: [schoolId], references: [id], onDelete: Cascade)
-  name      String
-  startDate DateTime      @db.Date
-  endDate   DateTime      @db.Date
-  isCurrent Boolean       @default(false)
+  id             String                 @id @default(cuid())
+  schoolId       String
+  school         School                 @relation(fields: [schoolId], references: [id], onDelete: Cascade)
+  name           String
+  startDate      DateTime               @db.Date
+  endDate        DateTime               @db.Date
+  /// E.C. (Ethiopian) or G.C. (Gregorian) — controls how the year is labeled for the school.
+  calendarSystem AcademicCalendarSystem @default(ETHIOPIAN)
+  isCurrent      Boolean                @default(false)
   schedules           FeeSchedule[]
   studentFees         StudentFee[]
   academicTerms       AcademicTerm[]
@@ -2135,11 +2216,70 @@ model ExamScheduleSlot {
   startTime    String?
   endTime      String?
   sortOrder    Int             @default(0)
+  attendanceMarks ExamAttendanceMark[]
   createdAt    DateTime        @default(now())
   updatedAt    DateTime        @updatedAt
 
   @@index([dayId, gradeId, sortOrder])
   @@index([schoolId])
+}
+
+enum ExamAttendanceStatus {
+  PRESENT
+  ABSENT
+}
+
+/// Roll taken for one exam paper. It does not change daily attendance.
+model ExamAttendanceMark {
+  id               String               @id @default(cuid())
+  schoolId         String
+  slotId           String
+  slot             ExamScheduleSlot     @relation(fields: [slotId], references: [id], onDelete: Cascade)
+  studentProfileId String
+  studentProfile   StudentProfile       @relation(fields: [studentProfileId], references: [id], onDelete: Cascade)
+  status           ExamAttendanceStatus
+  recordedById     String
+  recordedBy       User                 @relation("ExamAttendanceMarkedBy", fields: [recordedById], references: [id])
+  createdAt        DateTime             @default(now())
+  updatedAt        DateTime             @updatedAt
+
+  @@unique([slotId, studentProfileId])
+  @@index([schoolId, slotId])
+  @@index([studentProfileId])
+}
+
+/// Teachers placed in an exam room for one exam day. Students stay in the room; teachers can change each day.
+model ExamRoomInvigilator {
+  id       String          @id @default(cuid())
+  roomId   String
+  room     ExamSeatingRoom @relation(fields: [roomId], references: [id], onDelete: Cascade)
+  schoolId String
+  userId   String
+  user     User            @relation("ExamRoomInvigilator", fields: [userId], references: [id], onDelete: Cascade)
+  examDate DateTime        @db.Date
+
+  @@unique([roomId, examDate, userId])
+  @@index([schoolId, userId])
+}
+
+/// Who was in the exam room on a given exam day. Separate from daily attendance.
+model ExamRoomAttendance {
+  id               String               @id @default(cuid())
+  schoolId         String
+  roomId           String
+  room             ExamSeatingRoom      @relation(fields: [roomId], references: [id], onDelete: Cascade)
+  examDate         DateTime             @db.Date
+  studentProfileId String
+  studentProfile   StudentProfile       @relation(fields: [studentProfileId], references: [id], onDelete: Cascade)
+  status           ExamAttendanceStatus
+  recordedById     String
+  recordedBy       User                 @relation("ExamRoomAttendanceMarkedBy", fields: [recordedById], references: [id])
+  createdAt        DateTime             @default(now())
+  updatedAt        DateTime             @updatedAt
+
+  @@unique([roomId, examDate, studentProfileId])
+  @@index([schoolId, roomId, examDate])
+  @@index([studentProfileId])
 }
 
 /// Temporary exam-hall room lists (does not change permanent class placement).
@@ -2170,6 +2310,8 @@ model ExamSeatingRoom {
   capacity   Int                     @default(33)
   sortOrder  Int                     @default(0)
   assignments ExamSeatingAssignment[]
+  invigilators ExamRoomInvigilator[]
+  attendance   ExamRoomAttendance[]
   createdAt  DateTime                @default(now())
   updatedAt  DateTime                @updatedAt
 
@@ -2197,22 +2339,37 @@ model ExamSeatingAssignment {
 }
 
 model TeacherProfile {
-  id                String              @id @default(cuid())
-  userId            String              @unique
-  user              User                @relation(fields: [userId], references: [id], onDelete: Cascade)
-  schoolId          String
-  homeroomGradeId   String?
-  homeroomGrade     Grade?              @relation("TeacherHomeroomGrade", fields: [homeroomGradeId], references: [id], onDelete: SetNull)
-  homeroomSectionId String?
-  homeroomSection   Section?            @relation("TeacherHomeroomSection", fields: [homeroomSectionId], references: [id], onDelete: SetNull)
-  photoUrl          String?
-  cardCode          String?
-  assignments       TeacherAssignment[]
-  createdAt         DateTime            @default(now())
-  updatedAt         DateTime            @updatedAt
+  id                     String              @id @default(cuid())
+  userId                 String              @unique
+  user                   User                @relation(fields: [userId], references: [id], onDelete: Cascade)
+  schoolId               String
+  homeroomGradeId        String?
+  homeroomGrade          Grade?              @relation("TeacherHomeroomGrade", fields: [homeroomGradeId], references: [id], onDelete: SetNull)
+  homeroomSectionId      String?
+  homeroomSection        Section?            @relation("TeacherHomeroomSection", fields: [homeroomSectionId], references: [id], onDelete: SetNull)
+  photoUrl               String?
+  pendingPhotoUrl        String?
+  photoReviewStatus      TeacherPhotoReviewStatus @default(NONE)
+  photoSubmittedAt       DateTime?
+  photoReviewedAt        DateTime?
+  photoReviewedById      String?
+  photoReviewNote        String?
+  cardCode               String?
+  /// JSON list of group names for this homeroom, including groups with no students yet.
+  homeroomGroupNames     String?             @db.Text
+  gender                 Gender?
+  dateOfBirth            DateTime?
+  bloodType              String?
+  address                String?
+  emergencyContactName   String?
+  emergencyContactPhone  String?
+  assignments            TeacherAssignment[]
+  createdAt              DateTime            @default(now())
+  updatedAt              DateTime            @updatedAt
 
   @@unique([schoolId, cardCode])
   @@index([schoolId])
+  @@index([schoolId, photoReviewStatus])
   @@index([homeroomGradeId, homeroomSectionId])
 }
 
@@ -2418,11 +2575,15 @@ model StudentFee {
   dueDate          DateTime         @db.Date
   status           StudentFeeStatus @default(PENDING)
   isScholarship    Boolean          @default(false)
+  branchId         String?
+  branch           Branch?          @relation(fields: [branchId, schoolId], references: [id, schoolId])
   installments     FeeInstallment[]
   allocations      PaymentAllocation[]
+  holds            PaymentFeeHold[]
   createdAt        DateTime         @default(now())
   updatedAt        DateTime         @updatedAt
 
+  @@unique([id, schoolId, studentProfileId])
   @@index([schoolId, studentProfileId])
   @@index([schoolId, status, dueDate])
 }
@@ -2437,8 +2598,10 @@ model FeeInstallment {
   paidAmountCents Int              @default(0)
   status          StudentFeeStatus @default(PENDING)
   allocations     PaymentAllocation[]
+  holds           PaymentFeeHold[]
 
   @@unique([studentFeeId, number])
+  @@unique([id, studentFeeId])
 }
 
 model Payment {
@@ -2457,9 +2620,14 @@ model Payment {
   recordedBy       String?
   recorder         User?               @relation("PaymentsRecordedBy", fields: [recordedBy], references: [id])
   paidAt           DateTime            @default(now())
+  branchAttribution PaymentBranchAttribution @default(UNATTRIBUTED)
+  branchId         String?
+  branch           Branch?             @relation(fields: [branchId, schoolId], references: [id, schoolId])
   allocations      PaymentAllocation[]
+  holds            PaymentFeeHold[]
   createdAt        DateTime            @default(now())
 
+  @@unique([id, schoolId, studentProfileId])
   @@index([schoolId, paidAt])
   @@index([studentProfileId])
 }
@@ -2476,6 +2644,89 @@ model PaymentAllocation {
 
   @@index([paymentId])
   @@index([studentFeeId])
+}
+
+/// A campus of a school. Finance and payroll reference it. Academic records are not branch-scoped in this migration.
+model Branch {
+  id          String   @id @default(cuid())
+  schoolId    String
+  school      School   @relation(fields: [schoolId], references: [id], onDelete: Cascade)
+  name        String
+  code        String
+  isDefault   Boolean  @default(false)
+  payments    Payment[]
+  studentFees StudentFee[]
+  allocationLines EmployeeBranchAllocationLine[]
+  costAllocations PayrollCostAllocation[]
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@unique([id, schoolId])
+  @@unique([schoolId, code])
+  @@index([schoolId])
+}
+
+/// Pending reservation. Not revenue. Converted into a PaymentAllocation on approval.
+model PaymentFeeHold {
+  id               String          @id @default(cuid())
+  paymentId        String
+  schoolId         String
+  studentProfileId String
+  studentFeeId     String
+  installmentId    String?
+  amountCents      Int
+  payment          Payment         @relation(fields: [paymentId, schoolId, studentProfileId], references: [id, schoolId, studentProfileId], onDelete: Cascade)
+  studentFee       StudentFee      @relation(fields: [studentFeeId, schoolId, studentProfileId], references: [id, schoolId, studentProfileId])
+  installment      FeeInstallment? @relation(fields: [installmentId, studentFeeId], references: [id, studentFeeId])
+  createdAt        DateTime        @default(now())
+
+  @@index([paymentId])
+  @@index([studentFeeId])
+  @@index([installmentId])
+}
+
+/// One effective-dated split of a person's employer cost across branches.
+model EmployeeBranchAllocation {
+  id            String   @id @default(cuid())
+  schoolId      String
+  school        School   @relation(fields: [schoolId], references: [id], onDelete: Cascade)
+  userId        String
+  user          User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  effectiveFrom DateTime @db.Date
+  effectiveTo   DateTime? @db.Date
+  lines         EmployeeBranchAllocationLine[]
+  snapshots     PayrollEmployeeSnapshot[]
+  createdAt     DateTime @default(now())
+
+  @@unique([id, effectiveFrom])
+  @@index([schoolId, userId, effectiveFrom])
+}
+
+model EmployeeBranchAllocationLine {
+  id           String                   @id @default(cuid())
+  allocationId String
+  schoolId     String
+  branchId     String
+  weightBp     Int
+  allocation   EmployeeBranchAllocation @relation(fields: [allocationId], references: [id], onDelete: Cascade)
+  branch       Branch                   @relation(fields: [branchId, schoolId], references: [id, schoolId])
+
+  @@unique([allocationId, branchId])
+  @@index([schoolId, branchId])
+}
+
+/// Employer-cost split copied onto a payroll snapshot. Net pay stays on the snapshot.
+model PayrollCostAllocation {
+  id            String                  @id @default(cuid())
+  snapshotId    String
+  schoolId      String
+  branchId      String
+  weightBp      Int
+  employerCents Int
+  snapshot      PayrollEmployeeSnapshot @relation(fields: [snapshotId], references: [id], onDelete: Cascade)
+  branch        Branch                  @relation(fields: [branchId, schoolId], references: [id, schoolId])
+
+  @@unique([snapshotId, branchId])
 }
 
 model LibraryCategory {
@@ -2857,6 +3108,10 @@ model AdmissionApplication {
   dateOfBirth       DateTime?
   idNumber          String?
   phone             String?
+  fan               String?
+  fcn               String?
+  fayedaVerifiedAt  DateTime?
+  photoUrl          String?          @db.Text
   fatherName        String
   fatherPhone       String
   motherName        String
@@ -2905,4 +3160,81 @@ model AdmissionPlacementRule {
   applications    AdmissionApplication[]
 
   @@index([cycleId, sortOrder])
+}
+
+enum EmailDeliveryStatus {
+  QUEUED
+  SENDING
+  SENT
+  FAILED
+  SKIPPED
+}
+
+/// Outbound transactional email. Message bodies and credentials are not stored.
+model EmailDelivery {
+  id                String              @id @default(cuid())
+  schoolId          String?
+  school            School?             @relation(fields: [schoolId], references: [id], onDelete: SetNull)
+  recipient         String
+  sender            String
+  replyTo           String?
+  subject           String
+  category          String
+  templateId        String
+  status            EmailDeliveryStatus @default(QUEUED)
+  attempts          Int                 @default(0)
+  maxAttempts       Int                 @default(5)
+  nextAttemptAt     DateTime            @default(now())
+  lastError         String?
+  idempotencyKey    String              @unique
+  providerMessageId String?
+  /// Template variables kept only until the attempt reaches a terminal status.
+  variables         Json?
+  createdAt         DateTime            @default(now())
+  updatedAt         DateTime            @updatedAt
+  sentAt            DateTime?
+
+  @@index([status, nextAttemptAt])
+  @@index([schoolId, createdAt])
+  @@index([category, createdAt])
+}
+
+model SchoolEmailPreference {
+  schoolId                   String   @id
+  school                     School   @relation(fields: [schoolId], references: [id], onDelete: Cascade)
+  absenceEnabled             Boolean  @default(true)
+  lateEnabled                Boolean  @default(true)
+  examinationEnabled         Boolean  @default(true)
+  announcementEnabled        Boolean  @default(true)
+  paymentReminderEnabled     Boolean  @default(true)
+  paymentConfirmationEnabled Boolean  @default(true)
+  reportCardEnabled          Boolean  @default(true)
+  updatedAt                  DateTime @updatedAt
+}
+
+model ParentEmailPreference {
+  userId                     String   @id
+  user                       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  schoolId                   String
+  enabled                    Boolean  @default(true)
+  absenceEnabled             Boolean  @default(true)
+  lateEnabled                Boolean  @default(true)
+  examinationEnabled         Boolean  @default(true)
+  announcementEnabled        Boolean  @default(true)
+  paymentReminderEnabled     Boolean  @default(true)
+  paymentConfirmationEnabled Boolean  @default(true)
+  reportCardEnabled          Boolean  @default(true)
+  updatedAt                  DateTime @updatedAt
+
+  @@index([schoolId])
+}
+
+/// Last SMTP authentication test. Passwords are never stored here.
+model EmailSystemState {
+  id              String    @id @default("default")
+  lastTestAt      DateTime?
+  lastTestOk      Boolean?
+  lastTestError   String?
+  lastTestMailbox String?
+  updatedAt       DateTime  @updatedAt
 }

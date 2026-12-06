@@ -1,15 +1,20 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import { useLocale } from "@/components/i18n/locale-provider";
 import { ExamSeatingPrint } from "@/components/exams/exam-seating-print";
 import { AppConfirmDialog } from "@/components/ui/app-confirm-dialog";
 import type { GradeWithSections } from "@/lib/api";
+import { listClassroomTeachers, type TeacherRecord } from "@/lib/teachers";
 import {
   createExamSeatingPlan,
   deleteExamSeatingPlan,
+  getExamSchedule,
   getExamSeatingPlan,
   listExamSeatingPlans,
+  setExamRoomInvigilators,
   updateExamSeatingPlan,
+  type ExamSeatingDistribution,
   type ExamSeatingPlan,
   type ExamSeatingPlanListItem,
   type ExamSeatingRoomInput,
@@ -20,6 +25,8 @@ type RoomDraft = {
   name: string;
   roomRef: string;
   capacity: string;
+  persisted: boolean;
+  teachersByDate: Record<string, string[]>;
 };
 
 type Props = {
@@ -42,6 +49,8 @@ function emptyRoom(): RoomDraft {
     name: "",
     roomRef: "",
     capacity: "33",
+    persisted: false,
+    teachersByDate: {},
   };
 }
 
@@ -54,20 +63,26 @@ export function ExamSeatingEditor({
   onSaved,
   onRequestPrint,
 }: Props) {
+  const { t } = useLocale();
   const [loading, setLoading] = useState(true);
+  const defaultTitle = t("examSeatingUi.defaultSeatingTitle");
   const [busy, setBusy] = useState(false);
   const [plans, setPlans] = useState<ExamSeatingPlanListItem[]>([]);
   const [selectedId, setSelectedId] = useState("");
   const [plan, setPlan] = useState<ExamSeatingPlan | null>(null);
-  const [title, setTitle] = useState("Exam seating");
+  const [title, setTitle] = useState(defaultTitle);
   const [notes, setNotes] = useState("");
   const [sourceGradeIds, setSourceGradeIds] = useState<string[]>([]);
+  const [distribution, setDistribution] = useState<ExamSeatingDistribution>("mix");
   const [rooms, setRooms] = useState<RoomDraft[]>([
     emptyRoom(),
     emptyRoom(),
     emptyRoom(),
   ]);
   const [deleteOpen, setDeleteOpen] = useState(false);
+  const [teachers, setTeachers] = useState<TeacherRecord[]>([]);
+  const [examDays, setExamDays] = useState<string[]>([]);
+  const [invigilatorDate, setInvigilatorDate] = useState("");
 
   const loadList = useCallback(async () => {
     const rows = await listExamSeatingPlans(scheduleId);
@@ -77,10 +92,13 @@ export function ExamSeatingEditor({
 
   useEffect(() => {
     let cancelled = false;
-    setLoading(true);
-    void loadList()
+    queueMicrotask(() => {
+      if (!cancelled) setLoading(true);
+    });
+    void listExamSeatingPlans(scheduleId)
       .then(async (rows) => {
         if (cancelled) return;
+        setPlans(rows);
         if (rows[0]) {
           setSelectedId(rows[0].id);
           const full = await getExamSeatingPlan(scheduleId, rows[0].id);
@@ -90,7 +108,9 @@ export function ExamSeatingEditor({
       })
       .catch((err) => {
         if (!cancelled) {
-          onError(err instanceof Error ? err.message : "Could not load seating");
+          onError(
+            err instanceof Error ? err.message : t("examSeatingUi.loadSeatingFailed"),
+          );
         }
       })
       .finally(() => {
@@ -99,7 +119,43 @@ export function ExamSeatingEditor({
     return () => {
       cancelled = true;
     };
-  }, [scheduleId, loadList, onError]);
+  }, [scheduleId, onError]);
+
+  useEffect(() => {
+    let cancelled = false;
+    void getExamSchedule(scheduleId)
+      .then((schedule) => {
+        if (cancelled) return;
+        const days = schedule.days
+          .filter((day) => !day.isStudyDay)
+          .map((day) => day.examDate.slice(0, 10))
+          .sort();
+        setExamDays(days);
+        setInvigilatorDate((current) =>
+          current && days.includes(current) ? current : days[0] ?? "",
+        );
+      })
+      .catch(() => {
+        if (!cancelled) setExamDays([]);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [scheduleId]);
+
+  useEffect(() => {
+    let cancelled = false;
+    void listClassroomTeachers()
+      .then((rows) => {
+        if (!cancelled) setTeachers(rows);
+      })
+      .catch(() => {
+        if (!cancelled) setTeachers([]);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   function applyPlan(full: ExamSeatingPlan) {
     setPlan(full);
@@ -113,6 +169,15 @@ export function ExamSeatingEditor({
         name: r.name,
         roomRef: r.roomRef ?? "",
         capacity: String(r.capacity),
+        persisted: true,
+        teachersByDate: (r.invigilators ?? []).reduce<Record<string, string[]>>(
+          (acc, row) => {
+            const day = row.examDate.slice(0, 10);
+            acc[day] = [...(acc[day] ?? []), row.userId];
+            return acc;
+          },
+          {},
+        ),
       })),
     );
   }
@@ -128,7 +193,7 @@ export function ExamSeatingEditor({
       const full = await getExamSeatingPlan(scheduleId, id);
       applyPlan(full);
     } catch (err) {
-      onError(err instanceof Error ? err.message : "Could not load plan");
+      onError(err instanceof Error ? err.message : t("examSeatingUi.loadPlanFailed"));
     } finally {
       setBusy(false);
     }
@@ -137,9 +202,10 @@ export function ExamSeatingEditor({
   function startNew() {
     setPlan(null);
     setSelectedId("");
-    setTitle("Exam seating");
+    setTitle(defaultTitle);
     setNotes("");
     setSourceGradeIds(grades.slice(0, 2).map((g) => g.id));
+    setDistribution("mix");
     setRooms([emptyRoom(), emptyRoom(), emptyRoom()]);
   }
 
@@ -161,11 +227,64 @@ export function ExamSeatingEditor({
     setRooms((prev) => (prev.length <= 1 ? prev : prev.filter((r) => r.key !== key)));
   }
 
+  function teachersOn(room: RoomDraft) {
+    return room.teachersByDate[invigilatorDate] ?? [];
+  }
+
+  function saveDayTeachers(room: RoomDraft, teacherIds: string[]) {
+    if (!plan || !room.persisted || !invigilatorDate) return;
+    void setExamRoomInvigilators(
+      scheduleId,
+      plan.id,
+      room.key,
+      invigilatorDate,
+      teacherIds,
+    ).catch((err) => {
+      onError(err instanceof Error ? err.message : t("examSeatingUi.generateFailed"));
+    });
+  }
+
+  function toggleTeacher(key: string, userId: string) {
+    setRooms((prev) =>
+      prev.map((room) => {
+        if (room.key !== key) return room;
+        const current = room.teachersByDate[invigilatorDate] ?? [];
+        const teacherIds = current.includes(userId)
+          ? current.filter((id) => id !== userId)
+          : [...current, userId];
+        const next = {
+          ...room,
+          teachersByDate: { ...room.teachersByDate, [invigilatorDate]: teacherIds },
+        };
+        saveDayTeachers(next, teacherIds);
+        return next;
+      }),
+    );
+  }
+
+  function setRoomTeachers(key: string, teacherIds: string[]) {
+    setRooms((prev) =>
+      prev.map((room) => {
+        if (room.key !== key) return room;
+        const next = {
+          ...room,
+          teachersByDate: { ...room.teachersByDate, [invigilatorDate]: teacherIds },
+        };
+        saveDayTeachers(next, teacherIds);
+        return next;
+      }),
+    );
+  }
+
   function roomPayload(): ExamSeatingRoomInput[] {
     return rooms.map((r) => ({
       name: r.name.trim(),
       roomRef: r.roomRef.trim() || null,
       capacity: Number(r.capacity) || 33,
+      invigilatorsByDate: Object.entries(r.teachersByDate).map(([examDate, teacherIds]) => ({
+        examDate,
+        teacherIds,
+      })),
     }));
   }
 
@@ -175,9 +294,10 @@ export function ExamSeatingEditor({
     onError("");
     try {
       const body = {
-        title: title.trim() || "Exam seating",
+        title: title.trim() || defaultTitle,
         notes: notes.trim() || null,
         sourceGradeIds,
+        distribution,
         rooms: roomPayload(),
       };
       const full = plan
@@ -185,9 +305,13 @@ export function ExamSeatingEditor({
         : await createExamSeatingPlan(scheduleId, body);
       applyPlan(full);
       await loadList();
-      onSaved(plan ? "Seating re-distributed." : "Seating list generated.");
+      onSaved(
+        plan
+          ? t("examSeatingUi.seatingRedistributed")
+          : t("examSeatingUi.seatingGenerated"),
+      );
     } catch (err) {
-      onError(err instanceof Error ? err.message : "Could not generate seating");
+      onError(err instanceof Error ? err.message : t("examSeatingUi.generateFailed"));
     } finally {
       setBusy(false);
     }
@@ -207,33 +331,38 @@ export function ExamSeatingEditor({
       } else {
         startNew();
       }
-      onSaved("Seating plan deleted.");
+      onSaved(t("examSeatingUi.seatingDeleted"));
     } catch (err) {
-      onError(err instanceof Error ? err.message : "Could not delete plan");
+      onError(err instanceof Error ? err.message : t("examSeatingUi.deleteFailed"));
     } finally {
       setBusy(false);
     }
   }
 
   if (loading) {
-    return <p className="muted">Loading seating…</p>;
+    return <p className="muted">{t("examSeatingUi.loadingSeating")}</p>;
   }
 
   return (
     <div className="ex-seat">
       <div className="ex-seat__toolbar no-print">
         <label className="ex-portal__pick">
-          <span>Plan</span>
+          <span>{t("examSeatingUi.plan")}</span>
           <select
             value={selectedId}
             onChange={(e) => void selectPlan(e.target.value)}
             disabled={busy}
           >
-            <option value="">New plan…</option>
+            <option value="">{t("examSeatingUi.newPlanOption")}</option>
             {plans.map((p) => (
               <option key={p.id} value={p.id}>
-                {p.title} ({p.rooms.reduce((n, r) => n + (r._count?.assignments ?? 0), 0)}{" "}
-                students)
+                {p.title} ·{" "}
+                {t("examSeatingUi.studentsCount", {
+                  count: p.rooms.reduce(
+                    (n, r) => n + (r._count?.assignments ?? 0),
+                    0,
+                  ),
+                })}
               </option>
             ))}
           </select>
@@ -246,7 +375,7 @@ export function ExamSeatingEditor({
               disabled={busy}
               onClick={startNew}
             >
-              New
+              {t("examSeatingUi.new")}
             </button>
           ) : null}
           {plan ? (
@@ -256,7 +385,7 @@ export function ExamSeatingEditor({
               disabled={!plan}
               onClick={onRequestPrint}
             >
-              Print lists
+              {t("examSeatingUi.printLists")}
             </button>
           ) : null}
           {canEdit && plan ? (
@@ -266,7 +395,7 @@ export function ExamSeatingEditor({
               disabled={busy}
               onClick={() => setDeleteOpen(true)}
             >
-              Delete
+              {t("common.delete")}
             </button>
           ) : null}
         </div>
@@ -274,7 +403,7 @@ export function ExamSeatingEditor({
 
       <div className="ex-seat__form no-print">
         <label className="ex-field">
-          Title
+          {t("examSeatingUi.title")}
           <input
             value={title}
             onChange={(e) => setTitle(e.target.value)}
@@ -282,35 +411,57 @@ export function ExamSeatingEditor({
           />
         </label>
         <label className="ex-field">
-          Notes
+          {t("examSeatingUi.notes")}
           <input
             value={notes}
             onChange={(e) => setNotes(e.target.value)}
-            placeholder="Optional"
+            placeholder={t("examSeatingUi.optional")}
             disabled={!canEdit || busy}
           />
         </label>
 
         <fieldset className="ex-seat__grades">
-          <legend>Source grades</legend>
+          <legend>{t("examSeatingUi.sourceGrades")}</legend>
           <div className="ex-seat__grade-grid">
-            {grades.map((g) => (
-              <label key={g.id} className="ex-seat__grade">
-                <input
-                  type="checkbox"
-                  checked={sourceGradeIds.includes(g.id)}
-                  onChange={() => toggleGrade(g.id)}
+            {grades.map((g) => {
+              const on = sourceGradeIds.includes(g.id);
+              return (
+                <button
+                  key={g.id}
+                  type="button"
+                  className={`ex-seat__chip${on ? " is-on" : ""}`}
+                  aria-pressed={on}
+                  onClick={() => toggleGrade(g.id)}
                   disabled={!canEdit || busy}
-                />
-                <span>{g.name}</span>
-              </label>
-            ))}
+                >
+                  {g.name}
+                </button>
+              );
+            })}
           </div>
         </fieldset>
 
+        <label className="ex-field">
+          {t("examSeatingUi.distribution")}
+          <select
+            value={distribution}
+            onChange={(e) => setDistribution(e.target.value as ExamSeatingDistribution)}
+            disabled={!canEdit || busy}
+          >
+            <option value="mix">{t("examSeatingUi.distMix")}</option>
+            <option value="name">{t("examSeatingUi.distName")}</option>
+            <option value="section">{t("examSeatingUi.distSection")}</option>
+            <option value="results">{t("examSeatingUi.distResults")}</option>
+            <option value="random">{t("examSeatingUi.distRandom")}</option>
+          </select>
+          <span className="ex-seat__hint">
+            {t(`examSeatingUi.distHint_${distribution}`)}
+          </span>
+        </label>
+
         <div className="ex-seat__rooms">
           <div className="ex-seat__rooms-head">
-            <h3>Exam rooms</h3>
+            <h3>{t("examSeatingUi.examRooms")}</h3>
             {canEdit ? (
               <button
                 type="button"
@@ -318,32 +469,54 @@ export function ExamSeatingEditor({
                 disabled={busy}
                 onClick={addRoom}
               >
-                + Room
+                {t("examSeatingUi.addRoom")}
               </button>
             ) : null}
           </div>
+          {examDays.length > 0 ? (
+            <label className="ex-field">
+              {t("examSeatingUi.invigilatorDay")}
+              <select
+                value={invigilatorDate}
+                onChange={(e) => setInvigilatorDate(e.target.value)}
+                disabled={busy}
+              >
+                {examDays.map((day) => (
+                  <option key={day} value={day}>
+                    {new Date(`${day}T00:00:00`).toLocaleDateString(undefined, {
+                      weekday: "short",
+                      month: "short",
+                      day: "numeric",
+                    })}
+                  </option>
+                ))}
+              </select>
+            </label>
+          ) : null}
           {rooms.map((room, idx) => (
             <div key={room.key} className="ex-seat__room-row">
               <label className="ex-field">
-                Name
+                {t("examSeatingUi.roomName")}
                 <input
                   value={room.name}
-                  placeholder={`e.g. Room ${idx + 1}`}
+                  placeholder={t("examSeatingUi.roomNamePlaceholder", {
+                    n: idx + 1,
+                  })}
                   onChange={(e) => updateRoom(room.key, { name: e.target.value })}
                   disabled={!canEdit || busy}
                 />
               </label>
               <label className="ex-field">
-                Ref
+                {t("examSeatingUi.roomRef")}
                 <input
                   value={room.roomRef}
-                  placeholder="R 23-27"
+                  placeholder={t("examSeatingUi.roomRefPlaceholder")}
                   onChange={(e) => updateRoom(room.key, { roomRef: e.target.value })}
                   disabled={!canEdit || busy}
                 />
               </label>
               <label className="ex-field ex-field--narrow">
-                Capacity
+                {t("examSeatingUi.capacity")}
                 <input
                   type="number"
                   min={1}
@@ -358,11 +531,49 @@ export function ExamSeatingEditor({
                   className="ex-slot__remove"
                   disabled={busy || rooms.length <= 1}
                   onClick={() => removeRoom(room.key)}
-                  aria-label="Remove room"
+                  aria-label={t("examSeatingUi.removeRoomAria")}
                 >
                   ×
                 </button>
               ) : null}
+              <div className="ex-seat__invigilators">
+                <div className="ex-seat__invigilators-head">
+                  <span>{t("examSeatingUi.invigilators")}</span>
+                  {canEdit && teachers.length > 0 ? (
+                    <button
+                      type="button"
+                      className="ex-seat__invigilators-all"
+                      disabled={busy}
+                      onClick={() =>
+                        setRoomTeachers(
+                          room.key,
+                          teachersOn(room).length === teachers.length
+                            ? []
+                            : teachers.map((teacher) => teacher.userId),
+                        )
+                      }
+                    >
+                      {teachersOn(room).length === teachers.length
+                        ? t("examSeatingUi.clearTeachers")
+                        : t("examSeatingUi.allTeachers")}
+                    </button>
+                  ) : null}
+                </div>
+                <p className="ex-seat__hint">{t("examSeatingUi.invigilatorsHint")}</p>
+                <div className="ex-seat__grade-grid">
+                  {teachers.map((teacher) => (
+                    <button
+                      key={teacher.userId}
+                      type="button"
+                      className={`ex-seat__chip${teachersOn(room).includes(teacher.userId) ? " is-on" : ""}`}
+                      disabled={!canEdit || busy}
+                      onClick={() => toggleTeacher(room.key, teacher.userId)}
+                    >
+                      {teacher.name}
+                    </button>
+                  ))}
+                </div>
+              </div>
             </div>
           ))}
         </div>
@@ -375,10 +586,10 @@ export function ExamSeatingEditor({
             onClick={() => void onGenerate()}
           >
             {busy
-              ? "Working…"
+              ? t("examSeatingUi.working")
               : plan
-                ? "Re-distribute"
-                : "Generate seating lists"}
+                ? t("examSeatingUi.redistribute")
+                : t("examSeatingUi.generateSeating")}
           </button>
         ) : null}
       </div>
@@ -386,17 +597,15 @@ export function ExamSeatingEditor({
       {plan ? (
         <ExamSeatingPrint plan={plan} schoolName={schoolName} />
       ) : (
-        <p className="ex-portal__empty no-print">
-          Select source grades and rooms, then generate mixed A–Z exam hall lists.
-        </p>
+        <p className="ex-portal__empty no-print">{t("examSeatingUi.seatingEmpty")}</p>
       )}
 
       <AppConfirmDialog
         open={deleteOpen}
         tone="danger"
-        title="Delete seating plan?"
-        message="This removes the generated room lists. Class placements are not changed."
-        confirmLabel="Delete"
+        title={t("examSeatingUi.deleteSeatingTitle")}
+        message={t("examSeatingUi.deleteSeatingMessage")}
+        confirmLabel={t("common.delete")}
         busy={busy}
         onConfirm={() => void confirmDelete()}
         onCancel={() => !busy && setDeleteOpen(false)}

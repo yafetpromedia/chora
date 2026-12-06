@@ -1,4 +1,5 @@
 import { Module, forwardRef } from '@nestjs/common';
+import { FayedaModule } from '../fayeda/fayeda.module';
 import { PlatformModule } from '../platform/platform.module';
 import { ConfigModule, ConfigService } from '@nestjs/config';
 import { JwtModule } from '@nestjs/jwt';
@@ -18,6 +19,7 @@ import { JwtStrategy } from './jwt.strategy';
     PrismaModule,
     PermissionsModule,
     SchoolsModule,
+    FayedaModule,
     forwardRef(() => PlatformModule),
     PassportModule,
     JwtModule.registerAsync({

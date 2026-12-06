@@ -1,13 +1,13 @@
 import {
   BadRequestException,
+  ConflictException,
   ForbiddenException,
   Injectable,
   NotFoundException,
-  OnModuleInit,
 } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import { SubscriptionsService } from '../subscriptions/subscriptions.service';
-import { AttendanceStatus, ResultWorkflowStatus } from '@prisma/client';
+import { AttendanceStatus, Prisma, ResultWorkflowStatus } from '@prisma/client';
 import { TeacherScopeService } from '../teachers/teacher-scope.service';
 import { ResultWorkflowService } from './result-workflow.service';
 import {
@@ -52,7 +52,7 @@ const DEFAULT_SUBJECTS = [
 ];
 
 @Injectable()
-export class AcademicsService implements OnModuleInit {
+export class AcademicsService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly subscriptionsService: SubscriptionsService,
@@ -67,12 +67,12 @@ export class AcademicsService implements OnModuleInit {
     gradeId: string,
     sectionId: string | null,
   ) {
-    const scopes = await this.teacherScope.getClassScopes(schoolId, userId, role);
+    const scopes = await this.teacherScope.getClassScopes(
+      schoolId,
+      userId,
+      role,
+    );
     this.teacherScope.assertCanAccessClass(scopes, gradeId, sectionId);
-  }
-
-  async onModuleInit() {
-    // Do not auto-seed demo academics for a hardcoded school.
   }
 
   async seedDemoAcademics(schoolId: string) {
@@ -156,7 +156,6 @@ export class AcademicsService implements OnModuleInit {
         },
       });
     }
-
   }
 
   async ensureGradingScale(schoolId: string) {
@@ -199,7 +198,8 @@ export class AcademicsService implements OnModuleInit {
     }));
     // Guard against broken configs (e.g. one band covering 0–100 as "A").
     const letterAt = (score: number) =>
-      bands.find((b) => score >= b.minScore && score <= b.maxScore)?.letter ?? null;
+      bands.find((b) => score >= b.minScore && score <= b.maxScore)?.letter ??
+      null;
     const high = letterAt(95);
     const mid = letterAt(54);
     const low = letterAt(40);
@@ -249,7 +249,9 @@ export class AcademicsService implements OnModuleInit {
       throw new NotFoundException('Term not found');
     }
 
-    const startDate = dto.startDate ? new Date(dto.startDate) : existing.startDate;
+    const startDate = dto.startDate
+      ? new Date(dto.startDate)
+      : existing.startDate;
     const endDate = dto.endDate ? new Date(dto.endDate) : existing.endDate;
     if (startDate > endDate) {
       throw new BadRequestException('Start date must be before end date');
@@ -321,7 +323,7 @@ export class AcademicsService implements OnModuleInit {
   async updateSubject(
     schoolId: string,
     subjectId: string,
-    dto: { name?: string },
+    dto: { name?: string; code?: string },
   ) {
     const existing = await this.prisma.subject.findFirst({
       where: { id: subjectId, schoolId },
@@ -331,8 +333,10 @@ export class AcademicsService implements OnModuleInit {
     }
 
     const name = dto.name?.trim();
+    const code = dto.code?.trim().toUpperCase();
     const data: {
       name?: string;
+      code?: string;
       isCustomized?: boolean;
     } = {};
 
@@ -343,10 +347,53 @@ export class AcademicsService implements OnModuleInit {
       }
     }
 
+    if (code && code !== existing.code) {
+      const clash = await this.prisma.subject.findFirst({
+        where: {
+          schoolId,
+          code,
+          NOT: { id: subjectId },
+        },
+        select: { id: true },
+      });
+      if (clash) {
+        throw new BadRequestException(
+          `Subject code ${code} is already used in this school`,
+        );
+      }
+      data.code = code;
+      data.isCustomized = true;
+    }
+
+    if (!data.name && !data.code) {
+      return existing;
+    }
+
     return this.prisma.subject.update({
       where: { id: subjectId },
       data,
     });
+  }
+
+  async deleteSubject(schoolId: string, subjectId: string) {
+    const existing = await this.prisma.subject.findFirst({
+      where: { id: subjectId, schoolId },
+      include: {
+        _count: { select: { classSubjects: true } },
+      },
+    });
+    if (!existing) {
+      throw new NotFoundException('Subject not found');
+    }
+
+    if (existing._count.classSubjects > 0) {
+      throw new BadRequestException(
+        'Remove this subject from all classes first, then delete it from the catalog',
+      );
+    }
+
+    await this.prisma.subject.delete({ where: { id: subjectId } });
+    return { deleted: true, id: subjectId };
   }
 
   async listClassSubjects(
@@ -387,19 +434,34 @@ export class AcademicsService implements OnModuleInit {
     return visible;
   }
 
-  createClassSubject(schoolId: string, dto: CreateClassSubjectDto) {
-    return this.prisma.classSubject.create({
-      data: {
-        schoolId,
-        subjectId: dto.subjectId,
-        academicYearId: dto.academicYearId,
-        gradeId: dto.gradeId,
-        sectionId: dto.sectionId ?? null,
-        teacherId: dto.teacherId ?? null,
-        assessmentTemplateId: dto.assessmentTemplateId ?? null,
-      },
-      include: { subject: true, grade: true, section: true, teacher: { select: { id: true, firstName: true, lastName: true } } },
-    });
+  async createClassSubject(schoolId: string, dto: CreateClassSubjectDto) {
+    try {
+      return await this.prisma.classSubject.create({
+        data: {
+          schoolId,
+          subjectId: dto.subjectId,
+          academicYearId: dto.academicYearId,
+          gradeId: dto.gradeId,
+          sectionId: dto.sectionId ?? null,
+          teacherId: dto.teacherId ?? null,
+          assessmentTemplateId: dto.assessmentTemplateId ?? null,
+        },
+        include: {
+          subject: true,
+          grade: true,
+          section: true,
+          teacher: { select: { id: true, firstName: true, lastName: true } },
+        },
+      });
+    } catch (error) {
+      if (
+        error instanceof Prisma.PrismaClientKnownRequestError &&
+        error.code === 'P2002'
+      ) {
+        throw new ConflictException('This subject is already on this class');
+      }
+      throw error;
+    }
   }
 
   async updateClassSubject(
@@ -424,8 +486,8 @@ export class AcademicsService implements OnModuleInit {
     }
 
     if (data.weeklySessions !== undefined) {
-      if (data.weeklySessions < 1 || data.weeklySessions > 2) {
-        throw new BadRequestException('Weekly sessions must be 1 or 2');
+      if (data.weeklySessions < 1 || data.weeklySessions > 5) {
+        throw new BadRequestException('Weekly sessions must be from 1 to 5');
       }
     }
 
@@ -471,7 +533,11 @@ export class AcademicsService implements OnModuleInit {
     return { deleted: true, id: classSubjectId };
   }
 
-  async listClassSubjectsByGrade(schoolId: string, gradeId: string, sectionId?: string) {
+  async listClassSubjectsByGrade(
+    schoolId: string,
+    gradeId: string,
+    sectionId?: string,
+  ) {
     const year = await this.prisma.academicYear.findFirst({
       where: { schoolId, isCurrent: true },
     });
@@ -507,7 +573,11 @@ export class AcademicsService implements OnModuleInit {
         ...(classSubjectId ? { classSubjectId } : {}),
       },
       orderBy: { sortOrder: 'asc' },
-      include: { classSubject: { include: { subject: true, grade: true, section: true } } },
+      include: {
+        classSubject: {
+          include: { subject: true, grade: true, section: true },
+        },
+      },
     });
 
     if (!userId || role !== 'teacher') {
@@ -561,7 +631,9 @@ export class AcademicsService implements OnModuleInit {
     const assessment = await this.prisma.assessment.findFirst({
       where: { id: assessmentId, schoolId },
       include: {
-        classSubject: { include: { grade: true, section: true, subject: true } },
+        classSubject: {
+          include: { grade: true, section: true, subject: true },
+        },
         term: true,
       },
     });
@@ -677,7 +749,9 @@ export class AcademicsService implements OnModuleInit {
     const profile = await this.prisma.studentProfile.findFirst({
       where: { id: studentProfileId, schoolId },
       include: {
-        user: { select: { firstName: true, lastName: true, externalRef: true } },
+        user: {
+          select: { firstName: true, lastName: true, externalRef: true },
+        },
         grade: { select: { name: true } },
         section: { select: { name: true } },
       },
@@ -768,8 +842,7 @@ export class AcademicsService implements OnModuleInit {
         bands,
       );
       if (subs.length > 0) {
-        const avg =
-          subs.reduce((s, r) => s + r.average, 0) / subs.length;
+        const avg = subs.reduce((s, r) => s + r.average, 0) / subs.length;
         classAverages.push({ id: cm.id, avg });
       }
     }
@@ -780,7 +853,12 @@ export class AcademicsService implements OnModuleInit {
         : null;
 
     return {
-      school: { name: school?.name ?? 'School', logoUrl: school?.logoUrl ?? null, authorizedSignatureUrl: school?.authorizedSignatureUrl ?? null, authorizedSignatureLabel: school?.authorizedSignatureLabel ?? null },
+      school: {
+        name: school?.name ?? 'School',
+        logoUrl: school?.logoUrl ?? null,
+        authorizedSignatureUrl: school?.authorizedSignatureUrl ?? null,
+        authorizedSignatureLabel: school?.authorizedSignatureLabel ?? null,
+      },
       student: {
         profileId: profile.id,
         name: `${profile.user.firstName} ${profile.user.lastName}`,
@@ -1030,7 +1108,9 @@ export class AcademicsService implements OnModuleInit {
     const profile = await this.prisma.studentProfile.findFirst({
       where: { id: studentProfileId, schoolId },
       include: {
-        user: { select: { firstName: true, lastName: true, externalRef: true } },
+        user: {
+          select: { firstName: true, lastName: true, externalRef: true },
+        },
         grade: { select: { name: true } },
         section: { select: { name: true } },
       },
@@ -1149,15 +1229,14 @@ export class AcademicsService implements OnModuleInit {
               termScores: [score],
               total: score,
               average: score,
-              letter:
-                score != null ? scoreToLetter(score, bands) : null,
+              letter: score != null ? scoreToLetter(score, bands) : null,
             };
           })
         : allSubjectRows;
     const printTerms =
       mode === 'term'
         ? termColumns[selectedTermIndex]
-          ? [termColumns[selectedTermIndex]!]
+          ? [termColumns[selectedTermIndex]]
           : termColumns.slice(0, 1)
         : termColumns;
 
@@ -1208,7 +1287,7 @@ export class AcademicsService implements OnModuleInit {
     const attendanceForPrint =
       mode === 'term'
         ? attendanceByTerm[selectedTermIndex]
-          ? [attendanceByTerm[selectedTermIndex]!]
+          ? [attendanceByTerm[selectedTermIndex]]
           : attendanceByTerm.slice(0, 1)
         : attendanceByTerm;
     const attendanceTotals = attendanceForPrint.reduce(
@@ -1303,12 +1382,13 @@ export class AcademicsService implements OnModuleInit {
         enrollment.promotionOutcome === 'PASSED')
     ) {
       const enrolled = enrollment;
-      const outcome = enrolled.promotionOutcome as ReportCardPromotion['outcome'];
+      const outcome =
+        enrolled.promotionOutcome as ReportCardPromotion['outcome'];
       const nextGradeLabel =
         outcome === 'PROMOTED'
           ? (nextEnrollment?.grade.name ??
-              enrolled.promotionNote?.trim() ??
-              profile.grade.name)
+            enrolled.promotionNote?.trim() ??
+            profile.grade.name)
           : outcome === 'RETAINED'
             ? enrolled.grade.name
             : null;
@@ -1331,7 +1411,8 @@ export class AcademicsService implements OnModuleInit {
     const overallAverage =
       scoredAverages.length > 0
         ? Math.round(
-            (scoredAverages.reduce((a, b) => a + b, 0) / scoredAverages.length) *
+            (scoredAverages.reduce((a, b) => a + b, 0) /
+              scoredAverages.length) *
               10,
           ) / 10
         : report.overallAverage;
@@ -1427,8 +1508,7 @@ export class AcademicsService implements OnModuleInit {
         promotion,
       },
       remarks: {
-        teacher:
-          report.teacherComment ?? remarkSource?.teacherComment ?? null,
+        teacher: report.teacherComment ?? remarkSource?.teacherComment ?? null,
         principal:
           report.principalComment ?? remarkSource?.principalComment ?? null,
         general: generalRemark,
@@ -1516,7 +1596,11 @@ export class AcademicsService implements OnModuleInit {
             : 'Good';
 
     const participation =
-      counts.late >= 3 ? 'Needs improvement' : counts.late > 0 ? 'Fair' : 'Good';
+      counts.late >= 3
+        ? 'Needs improvement'
+        : counts.late > 0
+          ? 'Fair'
+          : 'Good';
 
     const attitude =
       counts.disruptive > 0
@@ -1549,11 +1633,7 @@ export class AcademicsService implements OnModuleInit {
     };
   }
 
-  async exportResultsCsv(
-    schoolId: string,
-    termId: string,
-    gradeId?: string,
-  ) {
+  async exportResultsCsv(schoolId: string, termId: string, gradeId?: string) {
     const term = await this.prisma.academicTerm.findFirst({
       where: { id: termId, schoolId },
       include: { academicYear: { select: { id: true, name: true } } },

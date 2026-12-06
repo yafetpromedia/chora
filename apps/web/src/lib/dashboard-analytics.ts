@@ -62,6 +62,8 @@ export type AdminAnalyticsOverview = {
     unpaidStudents: number;
     overdueFeesCount: number;
     collectionRate: number;
+    monthlyCollections?: { month: string; collectedCents: number }[];
+    byFeeType?: { name: string; dueCents: number; collectedCents: number }[];
   } | null;
   insights: {
     mostAbsentGrade: { label: string; rate: number; marked: number } | null;

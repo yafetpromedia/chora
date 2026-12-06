@@ -1,4 +1,13 @@
-import { IsArray, IsBoolean, IsIn, IsInt, IsOptional, IsString, Min, ValidateNested } from 'class-validator';
+import {
+  IsArray,
+  IsBoolean,
+  IsIn,
+  IsInt,
+  IsOptional,
+  IsString,
+  Min,
+  ValidateNested,
+} from 'class-validator';
 import { Type } from 'class-transformer';
 
 export class CreateExamScheduleDto {
@@ -102,6 +111,15 @@ export class ReplaceExamScheduleDaysDto {
   days!: ExamScheduleDayDto[];
 }
 
+export class ExamDayInvigilatorsDto {
+  @IsString()
+  examDate!: string;
+
+  @IsArray()
+  @IsString({ each: true })
+  teacherIds!: string[];
+}
+
 export class ExamSeatingRoomInputDto {
   @IsString()
   name!: string;
@@ -115,6 +133,26 @@ export class ExamSeatingRoomInputDto {
   @IsInt()
   @Min(1)
   capacity?: number;
+
+  @IsOptional()
+  @IsArray()
+  @IsString({ each: true })
+  teacherIds?: string[];
+
+  @IsOptional()
+  @IsArray()
+  @ValidateNested({ each: true })
+  @Type(() => ExamDayInvigilatorsDto)
+  invigilatorsByDate?: ExamDayInvigilatorsDto[];
+}
+
+export class SetExamInvigilatorsDto {
+  @IsString()
+  examDate!: string;
+
+  @IsArray()
+  @IsString({ each: true })
+  teacherIds!: string[];
 }
 
 export class CreateExamSeatingPlanDto {
@@ -128,6 +166,10 @@ export class CreateExamSeatingPlanDto {
   @IsArray()
   @IsString({ each: true })
   sourceGradeIds!: string[];
+
+  @IsOptional()
+  @IsIn(['mix', 'name', 'section', 'results', 'random'])
+  distribution?: 'mix' | 'name' | 'section' | 'results' | 'random';
 
   @IsArray()
   @ValidateNested({ each: true })
@@ -148,8 +190,30 @@ export class UpdateExamSeatingPlanDto {
   @IsString({ each: true })
   sourceGradeIds!: string[];
 
+  @IsOptional()
+  @IsIn(['mix', 'name', 'section', 'results', 'random'])
+  distribution?: 'mix' | 'name' | 'section' | 'results' | 'random';
+
   @IsArray()
   @ValidateNested({ each: true })
   @Type(() => ExamSeatingRoomInputDto)
   rooms!: ExamSeatingRoomInputDto[];
+}
+
+export class ExamAttendanceMarkDto {
+  @IsString()
+  studentProfileId!: string;
+
+  @IsIn(['present', 'absent'])
+  status!: 'present' | 'absent';
+}
+
+export class SaveExamAttendanceDto {
+  @IsString()
+  examDate!: string;
+
+  @IsArray()
+  @ValidateNested({ each: true })
+  @Type(() => ExamAttendanceMarkDto)
+  marks!: ExamAttendanceMarkDto[];
 }

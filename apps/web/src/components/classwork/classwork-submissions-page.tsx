@@ -72,14 +72,34 @@ export function ClassworkSubmissionsPage({ mode, assignmentId }: Props) {
   }, [assignmentId, mode, singular]);
 
   useEffect(() => {
-    setLoading(true);
-    setError("");
-    void load()
-      .catch((err) =>
-        setError(err instanceof Error ? err.message : "Load failed"),
-      )
-      .finally(() => setLoading(false));
-  }, [load]);
+    let cancelled = false;
+    queueMicrotask(() => {
+      if (cancelled) return;
+      setLoading(true);
+      setError("");
+    });
+    void Promise.all([
+      getTeacherAssignment(assignmentId),
+      listSubmissions(assignmentId),
+    ])
+      .then(([row, rows]) => {
+        if (cancelled) return;
+        if (row.type !== mode) {
+          throw new Error(`This ${singular} was not found.`);
+        }
+        setAssignment(row);
+        setSubmissions(rows);
+      })
+      .catch((err) => {
+        if (!cancelled) setError(err instanceof Error ? err.message : "Load failed");
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [assignmentId, mode, singular]);
 
   function retryLoad() {
     setError("");
@@ -135,6 +155,9 @@ export function ClassworkSubmissionsPage({ mode, assignmentId }: Props) {
       <div className="cw-empty">
         <p className="cw-empty__title">Could not open this {singular}</p>
         <p className="cw-empty__sub">{error}</p>
+        <button type="button" className="cw-btn cw-btn--primary" onClick={retryLoad}>
+          Try again
+        </button>
         <Link href={listPath} className="cw-back">
           ← Back to {mode === "WORKSHEET" ? "worksheets" : "assignments"}
         </Link>

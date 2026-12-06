@@ -29,3 +29,18 @@ export class FayedaController {
     );
   }
 }
+
+@Controller('auth/fayeda')
+export class FayedaSignupController {
+  constructor(private readonly fayedaService: FayedaService) {}
+
+  @Post('send-code')
+  sendCode(@Body() dto: SendFayedaCodeDto) {
+    return this.fayedaService.sendSignupCode(dto.identifier.trim());
+  }
+
+  @Post('verify')
+  verify(@Body() dto: VerifyFayedaCodeDto) {
+    return this.fayedaService.verifySignupCode(dto.sessionId, dto.code);
+  }
+}

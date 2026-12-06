@@ -4,6 +4,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { AdmissionStatus } from '@prisma/client';
+import { FayedaService } from '../fayeda/fayeda.service';
 import { AcademicEnrollmentService } from '../results/academic-enrollment.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { StudentsService } from '../students/students.service';
@@ -36,6 +37,7 @@ export class AdmissionsService {
     private readonly prisma: PrismaService,
     private readonly studentsService: StudentsService,
     private readonly enrollment: AcademicEnrollmentService,
+    private readonly fayeda: FayedaService,
   ) {}
 
   async listCycles(schoolId: string) {
@@ -104,24 +106,26 @@ export class AdmissionsService {
       );
     }
 
-    return this.prisma.admissionCycle.create({
-      data: {
-        schoolId,
-        academicYearId: year.id,
-        name: `${year.name} intake`,
-        isOpen: true,
-        autoPlaceOnScore: true,
-        autoAcceptOnPlace: true,
-        autoEnrollOnPlace: false,
-      },
-      include: {
-        academicYear: { select: { id: true, name: true, isCurrent: true } },
-        _count: { select: { applications: true, placementRules: true } },
-      },
-    }).then(async (cycle) => {
-      await this.autoSeedPlacementRulesForSchool(schoolId, cycle.id);
-      return cycle;
-    });
+    return this.prisma.admissionCycle
+      .create({
+        data: {
+          schoolId,
+          academicYearId: year.id,
+          name: `${year.name} intake`,
+          isOpen: true,
+          autoPlaceOnScore: true,
+          autoAcceptOnPlace: true,
+          autoEnrollOnPlace: false,
+        },
+        include: {
+          academicYear: { select: { id: true, name: true, isCurrent: true } },
+          _count: { select: { applications: true, placementRules: true } },
+        },
+      })
+      .then(async (cycle) => {
+        await this.autoSeedPlacementRulesForSchool(schoolId, cycle.id);
+        return cycle;
+      });
   }
 
   async updateCycle(
@@ -233,7 +237,10 @@ export class AdmissionsService {
       : current;
   }
 
-  async createApplication(schoolId: string, dto: CreateAdmissionApplicationDto) {
+  async createApplication(
+    schoolId: string,
+    dto: CreateAdmissionApplicationDto,
+  ) {
     const cycle = await this.prisma.admissionCycle.findFirst({
       where: { id: dto.cycleId, schoolId },
     });
@@ -256,18 +263,30 @@ export class AdmissionsService {
     const status =
       totalScore != null ? AdmissionStatus.SCORED : AdmissionStatus.APPLIED;
 
+    const verified = dto.fayedaVerificationToken
+      ? this.fayeda.consumeVerificationToken(
+          schoolId,
+          dto.fayedaVerificationToken,
+        )
+      : null;
+
     const created = await this.prisma.admissionApplication.create({
       data: {
         schoolId,
         cycleId: dto.cycleId,
         status,
-        firstName: dto.firstName.trim(),
-        lastName: dto.lastName.trim(),
-        middleName: dto.middleName?.trim() || null,
-        gender: dto.gender ?? null,
-        dateOfBirth: dto.dateOfBirth ? new Date(dto.dateOfBirth) : null,
-        idNumber: dto.idNumber?.trim() || null,
-        phone: dto.phone?.trim() || null,
+        firstName: (verified?.firstName ?? dto.firstName).trim(),
+        lastName: (verified?.lastName ?? dto.lastName).trim(),
+        middleName: verified?.middleName ?? (dto.middleName?.trim() || null),
+        gender: verified?.gender ?? dto.gender ?? null,
+        dateOfBirth: verified?.dateOfBirth
+          ? new Date(verified.dateOfBirth)
+          : dto.dateOfBirth
+            ? new Date(dto.dateOfBirth)
+            : null,
+        idNumber:
+          verified?.fcn ?? verified?.fan ?? (dto.idNumber?.trim() || null),
+        phone: verified?.phone ?? (dto.phone?.trim() || null),
         fatherName: dto.fatherName.trim(),
         fatherPhone: dto.fatherPhone.trim(),
         motherName: dto.motherName.trim(),
@@ -281,6 +300,10 @@ export class AdmissionsService {
       },
       include: applicationInclude,
     });
+
+    if (verified) {
+      await this.fayeda.stampApplication(created.id, verified);
+    }
 
     return this.maybeAutoProcessApplication(schoolId, created.id);
   }
@@ -329,16 +352,23 @@ export class AdmissionsService {
       dto.placedGradeId !== undefined
         ? dto.placedGradeId
         : existing.placedGradeId;
-    const placedSectionId =
-      dto.placedSectionId !== undefined
-        ? dto.placedSectionId
-        : existing.placedSectionId;
     const hasManualPlacement = Boolean(placedGradeId);
 
     let status = dto.status ?? existing.status;
     if (!dto.status) {
-      status = this.deriveStatus(existing.status, totalScore, hasManualPlacement);
+      status = this.deriveStatus(
+        existing.status,
+        totalScore,
+        hasManualPlacement,
+      );
     }
+      if (
+        hasManualPlacement &&
+        existing.cycle.autoAcceptOnPlace &&
+        status === AdmissionStatus.PLACED
+      ) {
+        status = AdmissionStatus.ACCEPTED;
+      }
 
     const updated = await this.prisma.admissionApplication.update({
       where: { id },
@@ -358,9 +388,7 @@ export class AdmissionsService {
               : null
             : undefined,
         idNumber:
-          dto.idNumber !== undefined
-            ? dto.idNumber?.trim() || null
-            : undefined,
+          dto.idNumber !== undefined ? dto.idNumber?.trim() || null : undefined,
         phone: dto.phone !== undefined ? dto.phone?.trim() || null : undefined,
         fatherName: dto.fatherName?.trim(),
         fatherPhone: dto.fatherPhone?.trim(),
@@ -418,7 +446,11 @@ export class AdmissionsService {
     dto: CreatePlacementRuleDto,
   ) {
     await this.assertCycle(schoolId, cycleId);
-    await this.validateRuleTargets(schoolId, dto.targetGradeId, dto.targetSectionId);
+    await this.validateRuleTargets(
+      schoolId,
+      dto.targetGradeId,
+      dto.targetSectionId,
+    );
 
     if (dto.minScore > dto.maxScore) {
       throw new BadRequestException('minScore cannot exceed maxScore');
@@ -775,13 +807,16 @@ export class AdmissionsService {
   }) {
     return Boolean(
       app.placedGradeId &&
-        app.idNumber?.trim() &&
-        app.gender &&
-        app.dateOfBirth,
+      app.idNumber?.trim() &&
+      app.gender &&
+      app.dateOfBirth,
     );
   }
 
-  private async maybeAutoProcessApplication(schoolId: string, applicationId: string) {
+  private async maybeAutoProcessApplication(
+    schoolId: string,
+    applicationId: string,
+  ) {
     const app = await this.prisma.admissionApplication.findFirst({
       where: { id: applicationId, schoolId },
       include: { cycle: true },
@@ -803,10 +838,7 @@ export class AdmissionsService {
     });
     if (!current) throw new NotFoundException('Application not found');
 
-    if (
-      cycle.autoAcceptOnPlace &&
-      current.status === AdmissionStatus.PLACED
-    ) {
+    if (cycle.autoAcceptOnPlace && current.status === AdmissionStatus.PLACED) {
       current = await this.prisma.admissionApplication.update({
         where: { id: applicationId },
         data: { status: AdmissionStatus.ACCEPTED },
@@ -837,7 +869,9 @@ export class AdmissionsService {
 
     const rules = await this.loadActiveRules(schoolId, cycleId);
     if (rules.length === 0) {
-      throw new BadRequestException('Add placement rules before running placement');
+      throw new BadRequestException(
+        'Add placement rules before running placement',
+      );
     }
 
     const statuses: AdmissionStatus[] = [
@@ -898,9 +932,6 @@ export class AdmissionsService {
         'Run placement or set grade/section before enrolling',
       );
     }
-    if (!app.idNumber?.trim()) {
-      throw new BadRequestException('ID number is required to enroll');
-    }
     if (!app.gender) {
       throw new BadRequestException('Gender is required to enroll');
     }
@@ -908,13 +939,14 @@ export class AdmissionsService {
       throw new BadRequestException('Date of birth is required to enroll');
     }
 
+    const identity = await this.fayeda.readApplicationIdentity(app.id);
     const result = await this.studentsService.create(schoolId, {
       firstName: app.firstName,
       lastName: app.lastName,
       middleName: app.middleName ?? undefined,
       gradeId: app.placedGradeId,
       sectionId: app.placedSectionId ?? undefined,
-      idNumber: app.idNumber,
+      idNumber: app.idNumber ?? undefined,
       gender: app.gender,
       dateOfBirth: app.dateOfBirth.toISOString(),
       fatherName: app.fatherName,
@@ -923,6 +955,9 @@ export class AdmissionsService {
       motherPhone: app.motherPhone,
       email: app.email ?? undefined,
       phone: app.phone ?? undefined,
+      fan: identity?.fan ?? undefined,
+      fcn: identity?.fcn ?? undefined,
+      photoUrl: identity?.photoUrl ?? undefined,
     });
 
     await this.enrollment.ensureEnrollment(

@@ -4,10 +4,14 @@ import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { TeacherIdCardView } from "@/components/teacher/teacher-id-card";
 import { AUTH_TOKEN_KEY } from "@/lib/auth";
+import { chunk } from "@/lib/chunk";
+import { mirrorForLongEdgeDuplex, prepareAndPrint } from "@/lib/id-card-print";
 import { listTeacherIdCards, type TeacherIdCard } from "@/lib/teacher-cards";
 import { BRAND_NAME } from "@/lib/brand";
+import { useLocale } from "@/components/i18n/locale-provider";
 
 export default function PrintTeacherIdCardsPage() {
+  const { t } = useLocale();
   const router = useRouter();
   const [cards, setCards] = useState<TeacherIdCard[]>([]);
   const [error, setError] = useState("");
@@ -23,13 +27,20 @@ export default function PrintTeacherIdCardsPage() {
         setCards(rows);
         setReady(true);
       })
-      .catch((err) => setError(err instanceof Error ? err.message : "Load failed"));
-  }, [router]);
+      .catch((err) =>
+        setError(err instanceof Error ? err.message : t("idCardPrintChromeUi.loadFailed")),
+      );
+  }, [router, t]);
 
   useEffect(() => {
     if (!ready || cards.length === 0) return;
-    const t = window.setTimeout(() => window.print(), 600);
-    return () => window.clearTimeout(t);
+    let cancelled = false;
+    void prepareAndPrint(document.querySelector(".sid-print-page")).finally(() => {
+      if (cancelled) return;
+    });
+    return () => {
+      cancelled = true;
+    };
   }, [ready, cards.length]);
 
   if (error) {
@@ -43,7 +54,7 @@ export default function PrintTeacherIdCardsPage() {
   if (!ready) {
     return (
       <div className="sid-print-page">
-        <p className="sid-print-page__loading">Preparing faculty cards…</p>
+        <p className="sid-print-page__loading">{t("idCardPrintChromeUi.preparingFaculty")}</p>
       </div>
     );
   }
@@ -51,39 +62,60 @@ export default function PrintTeacherIdCardsPage() {
   if (cards.length === 0) {
     return (
       <div className="sid-print-page sid-print-page--error">
-        <p>No teacher cards. Generate TCH IDs from Admin → Teacher ID cards.</p>
+        <p>{t("idCardPrintChromeUi.noTeacherCards")}</p>
       </div>
     );
   }
 
+  const pages = chunk(cards, 8);
+
   return (
     <div className="sid-print-page sid-print-page--bulk">
       <header className="sid-print-meta sid-print-meta--page no-print">
-        <p className="sid-print-meta__brand">{BRAND_NAME} · Faculty ID bulk print</p>
+        <p className="sid-print-meta__brand">
+          {t("idCardPrintChromeUi.facultyBulkPrint", { brand: BRAND_NAME })}
+        </p>
         <p className="sid-print-meta__sub">
-          {cards.length} card{cards.length === 1 ? "" : "s"} · Enable background graphics ·
-          Double-sided long edge
+          {t("idCardPrintChromeUi.facultyBulkSub", { count: cards.length })}
         </p>
       </header>
 
-      <div className="sid-bulk-grid sid-bulk-grid--6">
-        {cards.map((c) => (
-          <div key={c.userId} className="sid-bulk-cell">
-            <TeacherIdCardView card={c} variant="standard" showBack={false} />
+      {pages.map((pageCards, pageIndex) => {
+        const backs = mirrorForLongEdgeDuplex(pageCards, 2);
+        const sheetNum = pageIndex + 1;
+        return (
+          <div key={`sheet-${sheetNum}`}>
+            <section className="sid-bulk-sheet">
+              <p className="sid-bulk-sheet__label">
+                {t("idCardPrintChromeUi.front")} · {sheetNum}
+              </p>
+              <div className="sid-bulk-grid sid-bulk-grid--8">
+                {pageCards.map((card) => (
+                  <div key={card.userId} className="sid-bulk-cell">
+                    <TeacherIdCardView card={card} variant="standard" showBack={false} />
+                  </div>
+                ))}
+              </div>
+            </section>
+            <section className="sid-bulk-sheet">
+              <p className="sid-bulk-sheet__label">
+                {t("idCardPrintChromeUi.backSides")} · {sheetNum}
+              </p>
+              <div className="sid-bulk-grid sid-bulk-grid--8">
+                {backs.map((card, index) =>
+                  card ? (
+                    <div key={`${card.userId}-back`} className="sid-bulk-cell">
+                      <TeacherIdCardView card={card} variant="standard" backOnly />
+                    </div>
+                  ) : (
+                    <div key={`empty-${sheetNum}-${index}`} className="sid-bulk-cell" />
+                  ),
+                )}
+              </div>
+            </section>
           </div>
-        ))}
-      </div>
-
-      <div className="sid-bulk-sheet">
-        <p className="sid-bulk-sheet__label sid-bulk-sheet__label--back">Back sides</p>
-        <div className="sid-bulk-grid sid-bulk-grid--6">
-          {cards.map((c) => (
-            <div key={`${c.userId}-back`} className="sid-bulk-cell">
-              <TeacherIdCardView card={c} variant="standard" backOnly />
-            </div>
-          ))}
-        </div>
-      </div>
+        );
+      })}
     </div>
   );
 }

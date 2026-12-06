@@ -8,6 +8,7 @@ export type UserProfile = {
     firstName: string;
     lastName: string;
     phone: string | null;
+    photoUrl: string | null;
     role: string;
     externalRef: string | null;
     roleTemplateSlug: string | null;
@@ -22,12 +23,22 @@ export type UserProfile = {
     fan: string | null;
     dateOfBirth: Date | string | null;
     parentsCanViewResults: boolean;
+    classGroup: string | null;
+    classGroupLeader: string | null;
+    isClassGroupLeader: boolean;
   } | null;
   teacher: {
     homeroomGrade: string | null;
     homeroomSection: string | null;
+    subjects: { subject: string; grade: string; section: string | null }[];
   } | null;
-  children: { name: string; grade: string; section: string | null }[];
+  children: {
+    name: string;
+    grade: string;
+    section: string | null;
+    classGroup: string | null;
+    classGroupLeader: string | null;
+  }[];
 };
 
 export type UpdateProfilePayload = {
@@ -36,6 +47,7 @@ export type UpdateProfilePayload = {
   firstName?: string;
   lastName?: string;
   phone?: string;
+  photoUrl?: string;
   newPassword?: string;
   parentsCanViewResults?: boolean;
 };

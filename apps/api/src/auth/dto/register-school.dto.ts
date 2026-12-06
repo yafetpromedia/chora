@@ -64,4 +64,8 @@ export class RegisterSchoolDto {
   @IsOptional()
   @IsEnum(GradePreset)
   gradePreset?: GradePreset;
+
+  @IsOptional()
+  @IsString()
+  fayedaVerificationToken?: string;
 }

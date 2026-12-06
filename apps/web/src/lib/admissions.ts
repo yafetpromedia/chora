@@ -91,6 +91,7 @@ export type CreateApplicationPayload = {
   entranceScore?: number;
   interviewScore?: number;
   notes?: string;
+  fayedaVerificationToken?: string;
 };
 
 export async function listAdmissionCycles() {

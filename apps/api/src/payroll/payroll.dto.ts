@@ -1,4 +1,7 @@
+import { Type } from 'class-transformer';
 import {
+  ArrayMinSize,
+  IsArray,
   IsDateString,
   IsEnum,
   IsInt,
@@ -7,6 +10,7 @@ import {
   MaxLength,
   Min,
   MinLength,
+  ValidateNested,
 } from 'class-validator';
 import {
   AbsenceDeductionMethod,
@@ -86,6 +90,26 @@ export class CreateEmployeeCompensationDto {
 
   @IsOptional()
   lines?: CompensationLineDto[];
+}
+
+export class BranchAllocationLineDto {
+  @IsString()
+  branchId!: string;
+
+  @IsInt()
+  @Min(1)
+  weightBp!: number;
+}
+
+export class CreateBranchAllocationDto {
+  @IsDateString()
+  effectiveFrom!: string;
+
+  @IsArray()
+  @ArrayMinSize(1)
+  @ValidateNested({ each: true })
+  @Type(() => BranchAllocationLineDto)
+  lines!: BranchAllocationLineDto[];
 }
 
 export class CreatePayrollPeriodDto {

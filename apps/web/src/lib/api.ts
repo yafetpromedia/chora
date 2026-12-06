@@ -4,53 +4,52 @@ import {
   AUTH_USER_ID_KEY,
   clearSessionStorage,
 } from "./auth";
+import {
+  resolveApiBaseUrl,
+  resolveUploadApiBaseUrl,
+} from "./api-base-url";
 
 const API_PORT = process.env.NEXT_PUBLIC_API_PORT?.trim() || "3001";
 
-function isLocalDevHost(hostname: string): boolean {
-  return (
-    hostname === "localhost" ||
-    hostname === "127.0.0.1" ||
-    hostname === "[::1]" ||
-    hostname === "::1" ||
-    hostname.startsWith("192.168.") ||
-    hostname.startsWith("10.") ||
-    /^172\.(1[6-9]|2\d|3[01])\./.test(hostname)
-  );
+function browserLocation():
+  | { hostname: string; origin: string; protocol: string }
+  | null {
+  if (typeof window === "undefined") return null;
+  return {
+    hostname: window.location.hostname,
+    origin: window.location.origin,
+    protocol: window.location.protocol,
+  };
 }
 
-/** API origin: same-origin proxy in local dev, configured URL in production. */
+/** API origin: same-origin `/backend` in prod/nginx; Next rewrite in local dev. */
 export function getApiBaseUrl(): string {
-  if (typeof window !== "undefined") {
-    const { hostname, origin } = window.location;
-    if (isLocalDevHost(hostname) && process.env.NODE_ENV !== "production") {
-      return `${origin}/backend`;
-    }
-  }
-  const configured = process.env.NEXT_PUBLIC_API_BASE_URL?.trim();
-  return configured && configured.length > 0
-    ? configured
-    : `http://localhost:${API_PORT}`;
+  return resolveApiBaseUrl({
+    configuredBaseUrl: process.env.NEXT_PUBLIC_API_BASE_URL,
+    nodeEnv: process.env.NODE_ENV,
+    windowLocation: browserLocation(),
+    apiPort: API_PORT,
+  });
 }
 
 /**
- * Direct API origin for large multipart uploads.
- * Next’s `/backend` rewrite buffers bodies (~10MB default) and aborts bigger files.
+ * Upload origin.
+ * Local dev talks to the API port directly (avoids Next rewrite body limits).
+ * Production uses the configured/same-origin `/backend` URL (nginx must allow large bodies).
  */
 export function getUploadApiBaseUrl(): string {
-  if (typeof window !== "undefined") {
-    const { hostname, protocol } = window.location;
-    if (isLocalDevHost(hostname) && process.env.NODE_ENV !== "production") {
-      return `${protocol}//${hostname}:${API_PORT}`;
-    }
-  }
-  return getApiBaseUrl();
+  return resolveUploadApiBaseUrl({
+    configuredBaseUrl: process.env.NEXT_PUBLIC_API_BASE_URL,
+    nodeEnv: process.env.NODE_ENV,
+    windowLocation: browserLocation(),
+    apiPort: API_PORT,
+  });
 }
 
 const NETWORK_RETRIES = 2;
 const NETWORK_RETRY_MS = 700;
 
-function networkErrorMessage(base: string): string {
+function networkErrorMessage(): string {
   return `Could not reach the server. Check that the API is running, then try again.`;
 }
 
@@ -280,6 +279,7 @@ export type RegisterSchoolPayload = {
   phone?: string;
   country?: string;
   curriculumPackageKey?: string;
+  fayedaVerificationToken?: string;
 };
 
 export async function fetchCurriculumPackages() {
@@ -448,7 +448,7 @@ async function authPost<T = LoginResponse>(path: string, body: unknown): Promise
     });
   } catch (err) {
     throw new Error(
-      err instanceof TypeError ? networkErrorMessage(getApiBaseUrl()) : "API is unavailable",
+      err instanceof TypeError ? networkErrorMessage() : "API is unavailable",
     );
   }
 
@@ -484,7 +484,7 @@ export async function validateSchoolCode(
     );
   } catch (err) {
     throw new Error(
-      err instanceof TypeError ? networkErrorMessage(getApiBaseUrl()) : "API is unavailable",
+      err instanceof TypeError ? networkErrorMessage() : "API is unavailable",
     );
   }
   if (!response.ok) {
@@ -522,6 +522,20 @@ export async function verifyStudentEnrollment(payload: {
     firstName: payload.firstName.trim(),
     lastName: payload.lastName.trim(),
   });
+}
+
+export async function requestPasswordReset(
+  username: string,
+  schoolCode: string,
+): Promise<{ ok: true; delivered: boolean; resetUrl?: string }> {
+  return authPost("/auth/forgot-password", {
+    username,
+    schoolCode: schoolCode.trim().toUpperCase(),
+  });
+}
+
+export async function resetPassword(token: string, password: string): Promise<{ ok: true }> {
+  return authPost("/auth/reset-password", { token, password });
 }
 
 export async function login(
@@ -684,6 +698,19 @@ async function refreshAccessToken(): Promise<string | null> {
   return data.accessToken;
 }
 
+async function errorFromResponse(response: Response): Promise<Error> {
+  const data = await readJsonBody<{ message?: string | string[] } | null>(response).catch(
+    () => null,
+  );
+  const msg = Array.isArray(data?.message) ? data.message[0] : data?.message;
+  if (msg) return new Error(msg);
+  if (response.status === 403) return new Error("Not allowed");
+  if (response.status >= 500) {
+    return new Error("The server was unavailable. Try again.");
+  }
+  return new Error(`Request failed: ${response.status}`);
+}
+
 async function readJsonBody<T>(response: Response): Promise<T> {
   const text = await response.text();
   if (!text.trim()) {
@@ -714,7 +741,7 @@ async function authedFetch<T>(
   try {
     response = await fetchWithRetry(`${base}${path}`, { ...init, headers });
   } catch (err) {
-    throw new Error(err instanceof TypeError ? networkErrorMessage(base) : "API is unavailable");
+    throw new Error(err instanceof TypeError ? networkErrorMessage() : "API is unavailable");
   }
 
   if (response.status === 401) {
@@ -727,23 +754,16 @@ async function authedFetch<T>(
     try {
       retryResponse = await fetchWithRetry(`${base}${path}`, { ...init, headers });
     } catch (err) {
-      throw new Error(err instanceof TypeError ? networkErrorMessage(base) : "API is unavailable");
+      throw new Error(err instanceof TypeError ? networkErrorMessage() : "API is unavailable");
     }
     if (!retryResponse.ok) {
-      throw new Error(`Request failed: ${retryResponse.status}`);
+      throw await errorFromResponse(retryResponse);
     }
     return readJsonBody<T>(retryResponse);
   }
 
   if (!response.ok) {
-    const data = await readJsonBody<{ message?: string | string[] } | null>(response).catch(
-      () => null,
-    );
-    const msg = Array.isArray(data?.message) ? data.message[0] : data?.message;
-    if (response.status === 403) {
-      throw new Error(msg ?? "Not allowed");
-    }
-    throw new Error(msg ?? `Request failed: ${response.status}`);
+    throw await errorFromResponse(response);
   }
 
   return readJsonBody<T>(response);
@@ -788,7 +808,7 @@ export async function apiUpload<T>(path: string, file: File): Promise<T> {
     });
   } catch (err) {
     throw new Error(
-      err instanceof TypeError ? networkErrorMessage(base) : "Upload failed — API unavailable",
+      err instanceof TypeError ? networkErrorMessage() : "Upload failed — API unavailable",
     );
   }
 
@@ -806,7 +826,7 @@ export async function apiUpload<T>(path: string, file: File): Promise<T> {
       });
     } catch (err) {
       throw new Error(
-        err instanceof TypeError ? networkErrorMessage(base) : "Upload failed — API unavailable",
+        err instanceof TypeError ? networkErrorMessage() : "Upload failed — API unavailable",
       );
     }
   }

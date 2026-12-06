@@ -2,6 +2,7 @@ import { AdmissionStatus, Gender } from '@prisma/client';
 import {
   IsEmail,
   IsEnum,
+  ValidateIf,
   IsISO8601,
   IsInt,
   IsOptional,
@@ -66,8 +67,9 @@ export class UpdateAdmissionApplicationDto {
   @IsOptional()
   motherPhone?: string;
 
-  @IsEmail()
   @IsOptional()
+  @ValidateIf((_, value) => typeof value === 'string' && value.length > 0)
+  @IsEmail()
   email?: string;
 
   @IsString()

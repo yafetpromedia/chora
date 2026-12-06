@@ -19,7 +19,7 @@
 .sid.sid--back {
   --sid-ratio: 1.585773;
   --sid-w: 85.6mm;
-  --sid-h: 53.98mm;
+  --sid-h: calc(var(--sid-w) / var(--sid-ratio));
   --sid-u: calc(var(--sid-h) / 100);
   /* School theme (overridable per card via inline style / brand CSS vars) */
   --sid-deep: var(--brand-accent-deep, #0f766e);
@@ -27,10 +27,10 @@
   --sid-bright: var(--brand-teal, #3d9b9b);
   --sid-light: var(--brand-cyan, #5ec9cf);
   width: var(--sid-w);
-  height: var(--sid-h);
-  min-height: var(--sid-h);
-  max-height: var(--sid-h);
-  max-width: var(--sid-w);
+  max-width: min(var(--sid-w), 100%);
+  height: auto;
+  min-height: 0;
+  max-height: none;
   aspect-ratio: 85.6 / 53.98;
   display: flex;
   flex-direction: column;
@@ -359,12 +359,8 @@
 }
 
 .sid__badge--staff {
-  background: linear-gradient(
-    135deg,
-    rgba(13, 92, 99, 0.55) 0%,
-    rgba(10, 61, 66, 0.75) 100%
-  );
-  border-color: rgba(255, 255, 255, 0.35);
+  background: rgba(8, 32, 31, 0.72);
+  border-color: rgba(255, 255, 255, 0.42);
   box-shadow: 0 calc(var(--sid-u) * 0.4) calc(var(--sid-u) * 1.2) rgba(0, 0, 0, 0.15);
 }
 
@@ -382,12 +378,35 @@
 }
 
 .sid--staff .sid__head {
+  background: #113d3b;
+}
+
+.sid--staff .sid__head::after {
   background: linear-gradient(
-    125deg,
-    var(--sid-mid) 0%,
-    var(--sid-bright) 42%,
-    var(--sid-light) 100%
+    90deg,
+    transparent,
+    rgba(94, 234, 212, 0.45) 35%,
+    rgba(167, 243, 208, 0.75) 50%,
+    rgba(94, 234, 212, 0.45) 65%,
+    transparent
   );
+}
+
+.sid--staff .sid__foot {
+  background: #113d3b;
+}
+
+.sid--staff .sid__stripe--back {
+  background: linear-gradient(90deg, #0a2e2c, #113d3b 50%, #1a5c58);
+}
+
+.sid--staff.sid--back .sid__back-foot {
+  background: #113d3b;
+  color: rgba(248, 250, 252, 0.92);
+  border-top-color: rgba(167, 243, 208, 0.22);
+  text-transform: none;
+  letter-spacing: 0.01em;
+  font-weight: 650;
 }
 
 .sid__year {
@@ -411,8 +430,8 @@
 }
 
 .sid__main--front {
-  --sid-photo-w: calc(var(--sid-u) * 44);
-  --sid-photo-h: calc(var(--sid-u) * 54);
+  --sid-photo-w: calc(var(--sid-u) * 40);
+  --sid-photo-h: calc(var(--sid-u) * 40);
   grid-template-columns: var(--sid-photo-w) minmax(0, 1fr);
   align-items: stretch;
   gap: calc(var(--sid-u) * 2.8);
@@ -449,7 +468,7 @@
   width: 100%;
   height: 100%;
   min-height: 0;
-  gap: calc(var(--sid-u) * 0.9);
+  gap: calc(var(--sid-u) * 0.7);
 }
 
 .sid__barcode-wrap {
@@ -458,7 +477,8 @@
   align-items: flex-end;
   justify-content: center;
   width: 100%;
-  min-height: calc(var(--sid-u) * 12);
+  min-height: 0;
+  max-height: calc(var(--sid-u) * 16);
   padding: 0 calc(var(--sid-u) * 0.3) calc(var(--sid-u) * 0.2);
 }
 
@@ -467,7 +487,8 @@
   width: 100%;
   max-width: 100%;
   height: auto;
-  overflow: visible;
+  max-height: calc(var(--sid-u) * 16);
+  overflow: hidden;
 }
 
 .sid__barcode text {
@@ -477,11 +498,11 @@
 
 .sid__photo-frame {
   position: relative;
-  width: var(--sid-photo-w);
-  height: var(--sid-photo-h);
+  width: 100%;
+  height: auto;
   min-height: 0;
-  max-height: var(--sid-photo-h);
-  flex-shrink: 0;
+  max-height: none;
+  flex: 1 1 auto;
   padding: calc(var(--sid-u) * 0.5);
   border-radius: calc(var(--sid-u) * 2.4);
   background: linear-gradient(145deg, #e8f4f5 0%, #f4fafb 48%, #fff 100%);
@@ -625,10 +646,10 @@
   display: grid;
   grid-template-columns: 1fr 1fr;
   grid-template-rows: repeat(4, auto);
-  column-gap: calc(var(--sid-u) * 2.8);
-  row-gap: calc(var(--sid-u) * 3.2);
+  column-gap: calc(var(--sid-u) * 2.2);
+  row-gap: calc(var(--sid-u) * 1.35);
   margin: 0;
-  padding-top: calc(var(--sid-u) * 1.6);
+  padding-top: calc(var(--sid-u) * 0.7);
   flex: 1 1 auto;
   min-height: 0;
   align-content: space-between;
@@ -685,38 +706,40 @@
 
 .sid__fields--body dt {
   margin: 0;
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  column-gap: calc(var(--sid-u) * 0.7);
-  row-gap: calc(var(--sid-u) * 0.2);
-  color: #94a3b8;
-  font-weight: 600;
-  font-size: calc(var(--sid-u) * 3);
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: #334155;
+  font-weight: 700;
+  font-size: calc(var(--sid-u) * 3.15);
   text-transform: uppercase;
-  letter-spacing: 0.06em;
+  letter-spacing: 0.02em;
   line-height: 1.15;
 }
 
 .sid__lbl-en {
-  color: #94a3b8;
-  font-weight: 600;
+  color: #334155;
+  font-weight: 700;
+}
+
+.sid__lbl-sep {
+  margin-inline: 0.28em;
+  color: #64748b;
+  font-weight: 700;
 }
 
 .sid__lbl-am {
-  color: #94a3b8;
-  font-size: 0.95em;
-  font-weight: 500;
+  color: #334155;
+  font-size: 0.98em;
+  font-weight: 600;
   text-transform: none;
   letter-spacing: 0;
-  opacity: 0.9;
+  opacity: 1;
 }
 
 .sid__lbl-am::before {
-  content: "·";
-  margin-inline-end: calc(var(--sid-u) * 0.55);
-  color: #cbd5e1;
-  font-weight: 600;
+  content: none;
 }
 
 .sid__fields--body dd {
@@ -724,8 +747,11 @@
   font-weight: 700;
   color: var(--sid-mid);
   line-height: 1.12;
-  font-size: calc(var(--sid-u) * 4.1);
+  font-size: calc(var(--sid-u) * 3.6);
   min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .sid__code {
@@ -932,9 +958,9 @@
 
 .sid__back-qr--large img,
 .sid__back-qr--large .sid__qr {
-  width: 100%;
-  max-width: var(--sid-back-col-w);
-  max-height: var(--sid-back-col-w);
+  width: calc(var(--sid-u) * 36);
+  max-width: 100%;
+  max-height: calc(var(--sid-u) * 36);
   height: auto;
   aspect-ratio: 1;
   border-radius: calc(var(--sid-u) * 1.6);
@@ -1019,11 +1045,11 @@
 
 .sid__body-contact-label {
   display: block;
-  font-size: calc(var(--sid-u) * 2.2);
-  font-weight: 600;
+  font-size: calc(var(--sid-u) * 2.6);
+  font-weight: 700;
   text-transform: uppercase;
-  letter-spacing: 0.06em;
-  color: #94a3b8;
+  letter-spacing: 0.03em;
+  color: #334155;
   line-height: 1.1;
 }
 
@@ -1562,7 +1588,7 @@
 .sid-my-panel__card .sid.sid--back,
 .sid-modal__body .sid,
 .sid-modal__body .sid.sid--back {
-  --sid-w: 400px;
+  --sid-w: 85.6mm;
   --sid-h: calc(var(--sid-w) / 1.585773);
 }
 
@@ -1727,10 +1753,27 @@
   font-size: 0.86rem;
 }
 
-.idcards-control select:focus {
+.idcards-control select:focus,
+.idcards-control input:focus {
   outline: none;
   border-color: var(--brand-teal);
   box-shadow: 0 0 0 3px rgba(13, 148, 136, 0.12);
+}
+
+.idcards-control input {
+  min-height: 2.35rem;
+  width: 100%;
+  padding: 0.45rem 0.7rem;
+  border: 1px solid #e2e8f0;
+  border-radius: 0.6rem;
+  background: #fff;
+  color: #0f172a;
+  font-family: inherit;
+  font-size: 0.86rem;
+}
+
+.idcards-control--grow {
+  flex: 1 1 16rem;
 }
 
 .idcards-toggle {
@@ -1985,7 +2028,7 @@
 
 @page {
   size: A4 portrait;
-  margin: 10mm 12mm;
+  margin: 8mm;
 }
 
 @media print {
@@ -2261,49 +2304,140 @@
 /* ─── Dedicated print page (/print/student-id-card) ─── */
 
 .sid-print-page {
-  min-height: 100vh;
-  padding: 1.5rem 1.25rem 2rem;
-  background: linear-gradient(165deg, #e2ecee 0%, #f4f8f9 45%, #fff 100%);
+  min-height: 100dvh;
+  padding: 1.15rem 1rem calc(1.75rem + env(safe-area-inset-bottom, 0px));
+  background:
+    radial-gradient(ellipse 80% 40% at 50% -10%, rgba(61, 155, 155, 0.16), transparent 55%),
+    linear-gradient(165deg, #e8f1f2 0%, #f4f8f9 42%, #fff 100%);
   color: var(--sid-mid);
 }
 
 .sid-print-page--error {
   display: flex;
+  flex-direction: column;
   align-items: center;
   justify-content: center;
+  gap: 1rem;
   font-weight: 600;
+  text-align: center;
+  padding: 2rem 1.25rem;
 }
 
 .sid-print-page__loading {
   text-align: center;
   font-weight: 600;
   color: #64748b;
-  padding: 3rem;
+  padding: 3rem 1rem;
+}
+
+.sid-print-toolbar {
+  position: sticky;
+  top: 0;
+  z-index: 20;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem 1rem;
+  max-width: 760px;
+  margin: 0 auto 1rem;
+  padding: 0.85rem 1rem;
+  border-radius: 1rem;
+  background: rgba(255, 255, 255, 0.92);
+  border: 1px solid rgba(42, 111, 111, 0.12);
+  box-shadow: 0 10px 28px rgba(15, 55, 55, 0.08);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+}
+
+.sid-print-toolbar__copy {
+  min-width: 0;
+  flex: 1;
+}
+
+.sid-print-toolbar__brand {
+  margin: 0;
+  font-size: 0.78rem;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--sid-bright, #3d9b9b);
+}
+
+.sid-print-toolbar__hint {
+  margin: 0.2rem 0 0;
+  font-size: 0.78rem;
+  color: #64748b;
+  line-height: 1.35;
+}
+
+.sid-print-toolbar__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+}
+
+.sid-print-toolbar__btn {
+  min-height: 2.55rem;
+  padding: 0.5rem 1rem;
+  border-radius: 0.8rem;
+  border: 1px solid transparent;
+  font: inherit;
+  font-size: 0.88rem;
+  font-weight: 750;
+  cursor: pointer;
+  transition: transform 0.12s ease, filter 0.12s ease, box-shadow 0.12s ease;
+}
+
+.sid-print-toolbar__btn:disabled {
+  opacity: 0.6;
+  cursor: wait;
+}
+
+.sid-print-toolbar__btn--ghost {
+  background: #fff;
+  color: #334155;
+  border-color: #e2e8f0;
+}
+
+.sid-print-toolbar__btn--ghost:hover:not(:disabled) {
+  background: #f8fafc;
+}
+
+.sid-print-toolbar__btn--primary {
+  color: #fff;
+  background: linear-gradient(135deg, var(--sid-mid, #0f766e), var(--sid-bright, #3d9b9b));
+  box-shadow: 0 8px 18px rgba(15, 118, 110, 0.28);
+}
+
+.sid-print-toolbar__btn--primary:hover:not(:disabled) {
+  filter: brightness(1.05);
+  transform: translateY(-1px);
 }
 
 .sid-print-meta--page {
   display: block;
-  max-width: 720px;
-  margin: 0 auto 1.25rem;
-  padding: 1.1rem 1.25rem;
+  max-width: 760px;
+  margin: 0 auto 1rem;
+  padding: 1.05rem 1.15rem;
   background: #fff;
-  border-radius: 14px;
-  border: 1px solid #d6e4e6;
-  box-shadow: 0 8px 28px rgba(13, 92, 99, 0.08);
+  border-radius: 1rem;
+  border: 1px solid rgba(42, 111, 111, 0.1);
+  box-shadow: 0 10px 28px rgba(13, 92, 99, 0.07);
   text-align: left;
 }
 
 .sid-print-meta__row {
   display: flex;
   align-items: flex-start;
-  gap: 1rem;
+  gap: 0.9rem;
 }
 
 .sid-print-meta__logo {
-  width: 3.25rem;
-  height: 3.25rem;
+  width: 3rem;
+  height: 3rem;
   object-fit: contain;
-  border-radius: 10px;
+  border-radius: 0.75rem;
   border: 1px solid #e2e8ec;
   padding: 0.25rem;
   background: #fff;
@@ -2314,11 +2448,36 @@
   min-width: 0;
 }
 
+.sid-print-meta__title {
+  margin: 0.15rem 0 0;
+  font-size: clamp(1.15rem, 4vw, 1.45rem);
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  color: var(--sid-mid, #0f766e);
+  line-height: 1.2;
+}
+
+.sid-print-meta__brand {
+  margin: 0;
+  font-size: 0.72rem;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--sid-bright, #3d9b9b);
+}
+
+.sid-print-meta__sub {
+  margin: 0.3rem 0 0;
+  font-size: 0.84rem;
+  color: #64748b;
+  line-height: 1.4;
+}
+
 .sid-print-checklist {
   margin: 0.85rem 0 0;
   padding: 0.65rem 0 0 1.15rem;
   border-top: 1px dashed #d6e4e6;
-  font-size: 0.82rem;
+  font-size: 0.8rem;
   color: #475569;
   line-height: 1.55;
 }
@@ -2339,26 +2498,26 @@
 }
 
 .sid-print-cards {
-  max-width: 720px;
+  max-width: 760px;
   margin: 0 auto;
   display: flex;
   flex-direction: column;
-  gap: 1.25rem;
+  gap: 1rem;
 }
 
 .sid-print-mount {
   position: relative;
-  padding: 1rem 1rem 1.1rem;
+  padding: 0.9rem 0.9rem 1rem;
   background: #fff;
-  border-radius: 14px;
-  border: 1px solid #d6e4e6;
-  box-shadow: 0 6px 20px rgba(13, 92, 99, 0.06);
+  border-radius: 1rem;
+  border: 1px solid rgba(42, 111, 111, 0.1);
+  box-shadow: 0 8px 22px rgba(13, 92, 99, 0.06);
 }
 
 .sid-print-side-label {
   display: block;
-  margin-bottom: 0.65rem;
-  font-size: 0.7rem;
+  margin-bottom: 0.55rem;
+  font-size: 0.68rem;
   font-weight: 800;
   letter-spacing: 0.14em;
   text-transform: uppercase;
@@ -2369,16 +2528,39 @@
   position: relative;
   display: flex;
   justify-content: center;
-  padding: 0.75rem;
-  background: repeating-linear-gradient(
-    -45deg,
-    #f8fafb,
-    #f8fafb 6px,
-    #f1f5f9 6px,
-    #f1f5f9 12px
-  );
-  border-radius: 10px;
+  align-items: center;
+  overflow: visible;
+  padding: 0.85rem 0.55rem;
+  background:
+    linear-gradient(180deg, rgba(255, 255, 255, 0.7), transparent 40%),
+    repeating-linear-gradient(
+      -45deg,
+      #f8fafb,
+      #f8fafb 6px,
+      #f1f5f9 6px,
+      #f1f5f9 12px
+    );
+  border-radius: 0.85rem;
   border: 1px dashed #94a3b8;
+}
+
+.sid-print-mount__scale {
+  display: flex;
+  justify-content: center;
+  width: 100%;
+  transform-origin: center center;
+}
+
+/* Screen: fit CR80 card to narrow phones without clipping */
+.sid-print-page .sid,
+.sid-print-page .sid.sid--back {
+  --sid-w: min(85.6mm, calc(100vw - 2.5rem));
+  --sid-h: calc(var(--sid-w) / 1.585773);
+  width: var(--sid-w) !important;
+  max-width: var(--sid-w) !important;
+  height: var(--sid-h) !important;
+  min-height: var(--sid-h) !important;
+  max-height: var(--sid-h) !important;
 }
 
 /* Trim corner marks */
@@ -2407,34 +2589,80 @@
 }
 
 .sid-print-foot {
-  max-width: 720px;
-  margin: 1.25rem auto 0;
+  max-width: 760px;
+  margin: 1.1rem auto 0;
   text-align: center;
   font-size: 0.72rem;
   font-weight: 600;
   color: #94a3b8;
   letter-spacing: 0.04em;
+  line-height: 1.45;
+  padding: 0 0.5rem;
 }
 
-@media print {
-  .sid-print-page {
-    padding: 0;
-    background: #fff !important;
+@media (max-width: 640px) {
+  .sid-print-toolbar {
+    flex-direction: column;
+    align-items: stretch;
+    border-radius: 0.9rem;
+    padding: 0.8rem 0.85rem;
   }
 
-  .sid-print-page__loading {
-    display: none;
+  .sid-print-toolbar__actions {
+    width: 100%;
+  }
+
+  .sid-print-toolbar__btn {
+    flex: 1;
+    min-height: 2.75rem;
+  }
+
+  .sid-print-toolbar__btn--primary {
+    flex: 1.35;
   }
 
   .sid-print-meta--page {
-    max-width: none;
-    margin: 0 0 6mm;
-    padding: 0 0 4mm;
-    border-radius: 0;
-    border: none;
-    box-shadow: none;
-    border-bottom: 2px solid var(--sid-bright);
-    page-break-after: avoid;
+    padding: 0.9rem;
+    border-radius: 0.9rem;
+  }
+
+  .sid-print-meta__row {
+    gap: 0.7rem;
+  }
+
+  .sid-print-checklist {
+    font-size: 0.76rem;
+    padding-left: 1rem;
+  }
+
+  .sid-print-mount {
+    padding: 0.75rem;
+    border-radius: 0.9rem;
+  }
+}
+
+@media print {
+  #chora-preloader,
+  .chora-preloader,
+  [data-print-hide="true"] {
+    display: none !important;
+    visibility: hidden !important;
+  }
+
+  .sid-print-page {
+    padding: 0 !important;
+    min-height: 0 !important;
+    background: #fff !important;
+  }
+
+  .sid-print-page__loading,
+  .sid-print-toolbar,
+  .no-print {
+    display: none !important;
+  }
+
+  .sid-print-meta--page {
+    display: none !important;
   }
 
   .sid-print-checklist {
@@ -2452,13 +2680,19 @@
   }
 
   .sid-print-mount {
-    padding: 0;
+    padding: 4mm 0 0;
     margin: 0;
     border: none;
     box-shadow: none;
     border-radius: 0;
     page-break-inside: avoid;
     break-inside: avoid;
+    min-height: 0;
+    height: auto;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: flex-start;
   }
 
   .sid-print-mount:not(.sid-print-mount--back) {
@@ -2468,43 +2702,50 @@
   }
 
   .sid-print-mount--back {
-    page-break-before: always;
-    break-before: page;
+    page-break-before: auto;
+    break-before: auto;
   }
 
   .sid-print-mount__frame {
-    padding: 5mm;
-    background: #f8fafb !important;
-    border: 1px dashed #94a3b8;
+    padding: 0;
+    background: transparent !important;
+    border: none;
     -webkit-print-color-adjust: exact;
     print-color-adjust: exact;
   }
 
+  .sid-print-mount__frame::before,
+  .sid-print-mount__frame::after {
+    display: none;
+  }
+
+  .sid-print-mount__scale {
+    transform: none !important;
+    width: auto;
+  }
+
   .sid-print-side-label {
-    font-size: 8pt;
-    margin-bottom: 3mm;
-    text-align: center;
+    display: none;
   }
 
   .sid-print-page .sid,
   .sid-print-page .sid.sid--back {
-    --sid-w: 85.6mm;
-    --sid-h: 53.98mm;
-    width: var(--sid-w) !important;
-    max-width: var(--sid-w) !important;
-    height: var(--sid-h) !important;
-    min-height: var(--sid-h) !important;
-    max-height: var(--sid-h) !important;
+    --sid-w: 85.6mm !important;
+    --sid-h: 53.98mm !important;
+    width: 85.6mm !important;
+    max-width: 85.6mm !important;
+    height: 53.98mm !important;
+    min-height: 53.98mm !important;
+    max-height: 53.98mm !important;
     aspect-ratio: 85.6 / 53.98;
     margin: 0 auto;
-    box-shadow: 0 0 0 0.4mm var(--sid-bright) !important;
+    box-shadow: none !important;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
   }
 
   .sid-print-foot {
-    margin-top: 5mm;
-    padding-top: 3mm;
-    border-top: 1px solid #e2e8ec;
-    font-size: 7pt;
+    display: none;
   }
 
   /* Bulk mini-card sheets */
@@ -2515,23 +2756,17 @@
   .sid-bulk-sheet {
     page-break-after: always;
     break-after: page;
-    padding: 0 0 4mm;
+    padding: 0;
+    width: 100%;
   }
 
   .sid-bulk-sheet:last-child {
+    break-after: auto;
     page-break-after: auto;
   }
 
   .sid-bulk-sheet__label {
-    font-size: 7pt;
-    font-weight: 800;
-    text-transform: uppercase;
-    letter-spacing: 0.08em;
-    color: #64748b;
-    margin: 0 0 2mm;
-    display: flex;
-    justify-content: space-between;
-    gap: 4mm;
+    display: none !important;
   }
 
   .sid-bulk-sheet__label--back {
@@ -2554,13 +2789,28 @@
     justify-content: center;
   }
 
-  .sid-bulk-grid--6 {
+  .sid-bulk-grid--6,
+  .sid-bulk-grid--10 {
     grid-template-columns: repeat(2, 85.6mm);
+  }
+
+  .sid-bulk-grid--10 {
+    gap: 2.5mm 3mm;
   }
 
   .sid-bulk-grid--8 {
     grid-template-columns: repeat(2, 85.6mm);
-    grid-template-rows: repeat(4, auto);
+    grid-auto-rows: 53.98mm;
+    gap: 4mm 8mm;
+    justify-content: center;
+    width: 100%;
+    margin: 0;
+  }
+
+  .sid-bulk-grid--9 {
+    grid-template-columns: repeat(3, 85.6mm);
+    gap: 4mm;
+    justify-content: center;
   }
 
   .sid-bulk-cell {
@@ -2577,7 +2827,7 @@
     height: var(--sid-h) !important;
     min-height: var(--sid-h) !important;
     max-height: var(--sid-h) !important;
-    margin: 0 auto;
+    margin: 0 !important;
     box-shadow: none !important;
     border: 0.25mm solid #94a3b8 !important;
     border-radius: 2mm !important;
@@ -2631,18 +2881,18 @@
   }
 }
 
-/* Screen preview: CR80 ratio sized for a 3-column grid */
+/* Screen preview: true CR80, so the card is not taller than the plastic */
 .idcards-preview-grid .sid,
 .idcards-preview-grid .sid.sid--back {
-  --sid-w: 340px;
-  --sid-h: calc(340px / 1.585773);
+  --sid-w: 85.6mm;
+  --sid-h: calc(var(--sid-w) / 1.585773);
 }
 
 .idcards-preview-grid .sid-wrap,
 .idcards-preview-grid .sid-wrap--print-duplex,
 .idcards-preview-grid .sid-wrap--duplex {
   width: 100%;
-  max-width: 340px;
+  max-width: 85.6mm;
   display: flex;
   justify-content: center;
 }
@@ -2655,31 +2905,56 @@
   gap: 0.75rem;
 }
 
-@media (max-width: 1180px) {
-  .idcards-preview-grid .sid,
-  .idcards-preview-grid .sid.sid--back {
-    --sid-w: 360px;
-    --sid-h: calc(360px / 1.585773);
-  }
+.idcards-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.55rem;
+  width: 100%;
+  min-width: 0;
+}
 
+.idcards-card__png {
+  min-height: 2.1rem;
+  padding: 0.35rem 0.8rem;
+  font-size: 0.78rem;
+}
+
+.stu-manage-card .idcards-card__png {
+  margin-top: 0.75rem;
+  align-self: flex-start;
+}
+
+.idcards-png-host {
+  position: fixed;
+  left: -14000px;
+  top: 0;
+  width: 520px;
+  pointer-events: none;
+}
+
+.idcards-png-host .sid,
+.idcards-png-host .sid.sid--back {
+  --sid-w: 520px;
+  --sid-h: calc(520px / 1.585773);
+  width: 520px;
+  max-width: 520px;
+  box-shadow: none;
+}
+
+@media (max-width: 1180px) {
   .idcards-preview-grid .sid-wrap,
   .idcards-preview-grid .sid-wrap--print-duplex,
   .idcards-preview-grid .sid-wrap--duplex {
-    max-width: 360px;
+    max-width: 85.6mm;
   }
 }
 
 @media (max-width: 720px) {
-  .idcards-preview-grid .sid,
-  .idcards-preview-grid .sid.sid--back {
-    --sid-w: 320px;
-    --sid-h: calc(320px / 1.585773);
-  }
-
   .idcards-preview-grid .sid-wrap,
   .idcards-preview-grid .sid-wrap--print-duplex,
   .idcards-preview-grid .sid-wrap--duplex {
-    max-width: 320px;
+    max-width: 85.6mm;
   }
 }
 
@@ -2729,6 +3004,13 @@
 
 .sid-print-dialog__toggle {
   margin-bottom: 0.85rem;
+}
+
+.sid-print-dialog__note {
+  margin: 0 0 0.85rem;
+  font-size: 0.82rem;
+  line-height: 1.45;
+  color: #475569;
 }
 
 .sid-print-dialog__summary {
@@ -2837,6 +3119,33 @@
   padding: 1rem;
 }
 
+@media print {
+  .sid-print-page--bulk {
+    max-width: none !important;
+    width: 100% !important;
+    padding: 0 !important;
+    margin: 0 !important;
+    overflow: visible !important;
+  }
+}
+
+.sid-bulk-grid {
+  display: grid;
+  gap: 2.5mm 3mm;
+  justify-content: center;
+}
+
+.sid-bulk-grid--6,
+.sid-bulk-grid--8,
+.sid-bulk-grid--10 {
+  grid-template-columns: repeat(2, 85.6mm);
+}
+
+.sid-bulk-grid--9 {
+  grid-template-columns: repeat(3, 85.6mm);
+  gap: 4mm;
+}
+
 /* Full-size bulk print (matches preview) */
 .sid-full-print-list {
   display: flex;
@@ -2940,25 +3249,20 @@
 }
 
 .tid-hero {
-  display: grid;
-  gap: 1rem;
-  padding: 1.2rem 1.25rem;
+  padding: 1.25rem 1.35rem;
   border-radius: 1.15rem;
-  background: linear-gradient(145deg, var(--brand-ink) 0%, var(--brand-teal-dark) 52%, var(--brand-teal) 100%);
   color: #fff;
-  box-shadow: 0 14px 40px rgba(30, 74, 74, 0.2);
   min-width: 0;
 }
 
 @media (min-width: 900px) {
   .tid-hero {
-    grid-template-columns: 1fr auto;
-    align-items: end;
     padding: 1.35rem 1.5rem;
   }
 }
 
 .tid-hero__main {
+  flex: 1 1 240px;
   min-width: 0;
 }
 
@@ -3056,6 +3360,43 @@
   min-width: 0;
 }
 
+.tid-photo-upload {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1rem;
+  align-items: flex-start;
+}
+
+.tid-photo-upload__preview {
+  width: 6rem;
+  height: 7.5rem;
+  border-radius: 0.75rem;
+  overflow: hidden;
+  display: grid;
+  place-items: center;
+  background: var(--brand-surface, #f0fdfa);
+  border: 1.5px solid var(--brand-border, #d1e7e4);
+  color: var(--brand-muted, #5f7a78);
+  font-size: 0.75rem;
+  font-weight: 700;
+  flex-shrink: 0;
+}
+
+.tid-photo-upload__preview img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.tid-photo-upload__actions {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.55rem;
+  min-width: 0;
+  flex: 1 1 12rem;
+}
+
 .tid-card--preview {
   border-left: 3px solid var(--brand-teal);
 }
@@ -3066,6 +3407,8 @@
   justify-content: space-between;
   gap: 0.75rem;
   margin-bottom: 1rem;
+  padding-bottom: 0.75rem;
+  border-bottom: 1px solid rgba(22, 117, 109, 0.08);
 }
 
 .tid-card__title {
@@ -3200,9 +3543,9 @@
 
 .tid-preview-stage .sid,
 .tid-preview-stage .sid.sid--back {
-  --sid-w: 400px;
+  --sid-w: 85.6mm;
   --sid-h: calc(var(--sid-w) / 1.585773);
-  box-shadow: 0 14px 36px rgba(30, 74, 74, 0.16);
+  box-shadow: 0 10px 24px rgba(30, 74, 74, 0.14);
 }
 
 .tid-preview-stage .sid-wrap--duplex,
@@ -3349,5 +3692,41 @@
   .tid-preview-stage .sid-wrap--print-duplex {
     width: 100%;
     max-width: 100%;
+  }
+}
+
+/* Print fit — one sheet per side, card inset so the printer does not clip it. */
+@media print {
+  .sid-bulk-sheet {
+    break-inside: avoid;
+    page-break-inside: avoid;
+    padding: 0 !important;
+    margin: 0 !important;
+  }
+
+  .sid-bulk-sheet__label,
+  .sid-bulk-sheet__label--back {
+    display: none !important;
+  }
+
+  .sid__head {
+    flex-basis: calc(var(--sid-u) * 14);
+    height: calc(var(--sid-u) * 14);
+    max-height: calc(var(--sid-u) * 14);
+  }
+
+  .sid__foot {
+    flex-basis: calc(var(--sid-u) * 8);
+    height: calc(var(--sid-u) * 8);
+    max-height: calc(var(--sid-u) * 8);
+  }
+
+  .sid__name {
+    font-size: calc(var(--sid-u) * 5.1);
+  }
+
+  .sid__barcode-wrap,
+  .sid__barcode {
+    max-height: calc(var(--sid-u) * 12);
   }
 }

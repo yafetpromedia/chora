@@ -69,6 +69,14 @@
   opacity: 0.9;
 }
 
+.bill-birr {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.22rem;
+  vertical-align: middle;
+  line-height: 1;
+}
+
 .bill-birr-mark {
   display: inline-block;
   object-fit: contain;
@@ -77,8 +85,24 @@
   flex-shrink: 0;
 }
 
+.bill-birr--bold .bill-birr-mark,
 .bill-birr-mark--bold {
   filter: contrast(1.08);
+}
+
+.bill-birr__code {
+  font-size: 0.72em;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  line-height: 1;
+  color: inherit;
+}
+
+.bill-birr__word {
+  font-size: 0.78rem;
+  font-weight: 700;
+  letter-spacing: 0.01em;
+  color: inherit;
 }
 
 .etb-amount__symbol {

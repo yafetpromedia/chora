@@ -1,66 +1,21 @@
 "use client";
 
 import type { ReactNode } from "react";
-import { useEffect, useState } from "react";
-import QRCode from "qrcode";
+import { useLocale } from "@/components/i18n/locale-provider";
 import { Reveal } from "@/components/motion/reveal";
 import { AppStoreBadges } from "@/components/landing/app-store-badges";
+import { DashIcon } from "@/components/dashboard/dash-icons";
 import { EtbAmount } from "@/components/billing/etb-amount";
-import { BrandMark } from "@/components/brand-mark";
 import { BRAND_NAME } from "@/lib/brand";
 
-const PERKS = [
-  "Real-time attendance alerts for parents",
-  "Digital campus ID with QR check-in",
-  "Fees, yearly reports, and notices in one feed",
-  "Same login as web — school code + username",
-];
+const PERK_KEYS = [
+  "landing.perkQr",
+  "landing.perkLang",
+  "landing.perkChapa",
+  "landing.perkFeed",
+] as const;
 
-/** Matches the Everest Youth Academy sample ID card in the product demo. */
-const DEMO_CAMPUS_ID = {
-  school: "Everest Youth Academy",
-  name: "Yafet Tesfaye",
-  grade: "Grade 11 · Natural B",
-  studentId: "STU-DG82VJMC",
-  academicYear: "2026-2027",
-  photoSrc: "/fayeda/demo-male.svg",
-};
-
-function randomDemoScanPayload() {
-  const token =
-    typeof crypto !== "undefined" && "randomUUID" in crypto
-      ? crypto.randomUUID().replace(/-/g, "").slice(0, 10)
-      : Math.random().toString(36).slice(2, 12);
-  return `CAMPUS1:${DEMO_CAMPUS_ID.studentId}:${token}`;
-}
-
-function LandingMockQr() {
-  const [src, setSrc] = useState<string | null>(null);
-
-  useEffect(() => {
-    let cancelled = false;
-    void QRCode.toDataURL(randomDemoScanPayload(), {
-      margin: 0,
-      errorCorrectionLevel: "M",
-      width: 128,
-      color: { dark: "#0a3d42", light: "#ffffff" },
-    }).then((url) => {
-      if (!cancelled) setSrc(url);
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, []);
-
-  return (
-    <div className="lp3-phone__qr" aria-hidden>
-      {src ? (
-        // eslint-disable-next-line @next/next/no-img-element
-        <img src={src} alt="" />
-      ) : null}
-    </div>
-  );
-}
+const SCHOOL = "Awud Institute of Technology and Innovation (AITI)";
 
 function PhoneFrame({
   variant,
@@ -99,21 +54,22 @@ function PhoneFrame({
 }
 
 export function LandingAppSection() {
+  const { t } = useLocale();
+
   return (
     <section id="app" className="lp3-app">
       <div className="lp3-container">
         <Reveal>
           <div className="lp3-app__panel">
             <div className="lp3-app__copy">
-              <span className="lp3-eyebrow">Mobile app</span>
-              <h2 className="lp3-heading">{BRAND_NAME} on iOS &amp; Android</h2>
-              <p className="lp3-lead">
-                Parents and students stay connected between school and home. Download from Google
-                Play or the App Store — free for every family linked to your school.
-              </p>
+              <span className="lp3-eyebrow">{t("landing.mobileApp")}</span>
+              <h2 className="lp3-heading">
+                {t("landing.appTitle", { brand: BRAND_NAME })}
+              </h2>
+              <p className="lp3-lead">{t("landing.appLead")}</p>
               <ul className="lp3-app__list">
-                {PERKS.map((item) => (
-                  <li key={item}>{item}</li>
+                {PERK_KEYS.map((key) => (
+                  <li key={key}>{t(key)}</li>
                 ))}
               </ul>
               <AppStoreBadges variant="dark" className="lp3-app__stores" />
@@ -123,82 +79,202 @@ export function LandingAppSection() {
               <div className="lp3-app__phones-glow" />
               <div className="lp3-app__phones-ring" />
 
-              <div className="lp3-app__chip lp3-app__chip--attendance">Present · 8:04 AM</div>
-              <div className="lp3-app__chip lp3-app__chip--fee">
-                <EtbAmount amount={2400} maximumFractionDigits={0} symbolSize={11} /> due
-              </div>
-
               <PhoneFrame variant="back">
-                <div className="lp3-phone__screen-body lp3-phone__screen-body--id">
-                  <header className="lp3-phone__app-head">
-                    <BrandMark />
-                    <div>
-                      <strong>Campus ID</strong>
-                      <em>{DEMO_CAMPUS_ID.school}</em>
-                    </div>
-                  </header>
-                  <div className="lp3-phone__id-card">
-                    <div className="lp3-phone__id-top">
-                      <div className="lp3-phone__avatar lp3-phone__avatar--photo">
-                        {/* eslint-disable-next-line @next/next/no-img-element */}
-                        <img src={DEMO_CAMPUS_ID.photoSrc} alt="" />
+                <div className="lp3-live lp3-live--id">
+                  <div className="lp3-fit">
+                    <div className="tid-page sid-portal lp3-fit__sheet">
+                      <div className="lp3-fit__pagehead">
+                        <strong>{t("pageTitles.Campus ID card")}</strong>
+                        <span>
+                          {t("pageSubtitles.Official student identification for your school")}
+                        </span>
                       </div>
-                      <div>
-                        <p className="lp3-phone__id-name">{DEMO_CAMPUS_ID.name}</p>
-                        <em>{DEMO_CAMPUS_ID.grade}</em>
+                      <header className="tid-hero">
+                        <div className="tid-hero__main">
+                          <div className="tid-hero__brand">
+                            <span className="tid-hero__chip">{t("idCardPortal.studentIdChip")}</span>
+                            <span className="tid-hero__icon" aria-hidden>
+                              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                                <rect x="2" y="5" width="20" height="14" rx="2" />
+                                <circle cx="8" cy="12" r="2" />
+                                <path d="M14 10h4M14 14h4" />
+                              </svg>
+                            </span>
+                          </div>
+                          <h2 className="tid-hero__title">Yafet Tesfaye Tesfaye</h2>
+                          <p className="tid-hero__sub">
+                            {t("idCardPortal.classAndValid", {
+                              classLabel: "Grade 11 · Natural B",
+                              date: "2026-2027",
+                            })}
+                          </p>
+                        </div>
+                        <div className="tid-hero__stats">
+                          <div className="tid-stat">
+                            <span className="tid-stat__value">STU-DG82VJMC</span>
+                            <span className="tid-stat__label">{t("idCardPortal.studentIdLabel")}</span>
+                          </div>
+                          <div className="tid-stat">
+                            <span className="tid-stat__value">LQJ9AJWA</span>
+                            <span className="tid-stat__label">{t("idCardPortal.cardCode")}</span>
+                          </div>
+                          <div className="tid-stat">
+                            <span className="tid-stat__value">2026/2027</span>
+                            <span className="tid-stat__label">{t("idCardPortal.academicYear")}</span>
+                          </div>
+                        </div>
+                      </header>
+                      <div className="sid-portal__tips">
+                        <article className="sid-portal__tip">
+                          <span className="sid-portal__tip-icon" aria-hidden>
+                            <DashIcon name="attendance" className="dash-icon--sm" />
+                          </span>
+                          <div>
+                            <strong>{t("idCardPortal.tipGateClassTitle")}</strong>
+                            <p>{t("idCardPortal.tipGateClassStudent")}</p>
+                          </div>
+                        </article>
+                        <article className="sid-portal__tip">
+                          <span className="sid-portal__tip-icon" aria-hidden>
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" width="18" height="18">
+                              <rect x="3" y="3" width="7" height="7" />
+                              <rect x="14" y="3" width="7" height="7" />
+                              <rect x="3" y="14" width="7" height="7" />
+                              <path d="M14 14h.01M17 14h.01M20 14h.01M14 17h.01M17 17h.01M20 17h.01M14 20h.01M17 20h.01M20 20h.01" />
+                            </svg>
+                          </span>
+                          <div>
+                            <strong>{t("idCardPortal.tipAttendanceScanTitle")}</strong>
+                            <p>{t("idCardPortal.tipAttendanceScanStudent")}</p>
+                          </div>
+                        </article>
+                        <article className="sid-portal__tip">
+                          <span className="sid-portal__tip-icon" aria-hidden>
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" width="18" height="18">
+                              <polyline points="6 9 6 2 18 2 18 9" />
+                              <path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2" />
+                              <rect x="6" y="14" width="12" height="8" />
+                            </svg>
+                          </span>
+                          <div>
+                            <strong>{t("idCardPortal.tipPrintTitle")}</strong>
+                            <p>{t("idCardPortal.tipPrintBody")}</p>
+                          </div>
+                        </article>
                       </div>
+                      <section className="tid-card tid-card--actions">
+                        <div className="tid-card__head">
+                          <div>
+                            <h3 className="tid-card__title">{t("idCardPortal.cardOptions")}</h3>
+                            <p className="tid-card__sub">{t("idCardPortal.cardOptionsSub")}</p>
+                          </div>
+                        </div>
+                        <div className="tid-actions">
+                          <span className="tid-toggle">
+                            <span className="tid-toggle__track" aria-hidden />
+                            <span className="tid-toggle__label">{t("idCardPortal.showBack")}</span>
+                          </span>
+                          <span className="sid-portal__action-btns">
+                            <span className="tid-btn tid-btn--ghost">{t("idCardPortal.fullView")}</span>
+                            <span className="tid-btn tid-btn--ghost">{t("idCardPortal.downloadPng")}</span>
+                          </span>
+                        </div>
+                      </section>
                     </div>
-                    <div className="lp3-phone__id-meta">
-                      <span>{DEMO_CAMPUS_ID.studentId}</span>
-                      <span>Valid {DEMO_CAMPUS_ID.academicYear}</span>
-                    </div>
-                    <LandingMockQr />
                   </div>
                 </div>
               </PhoneFrame>
 
               <PhoneFrame variant="front">
-                <div className="lp3-phone__screen-body lp3-phone__screen-body--parent">
-                  <header className="lp3-phone__app-head lp3-phone__app-head--row">
-                    <BrandMark />
-                    <div>
-                      <strong>Parent</strong>
-                      <em>{DEMO_CAMPUS_ID.school}</em>
-                    </div>
-                  </header>
-                  <div className="lp3-phone__hero">
-                    <div className="lp3-phone__hero-top">
-                      <p>Today</p>
-                      <span className="lp3-phone__badge">Live</span>
-                    </div>
-                    <h4>Present</h4>
-                    <span className="lp3-phone__hero-time">Checked in 8:04 AM</span>
-                  </div>
-                  <div className="lp3-phone__feed">
-                    <div className="lp3-phone__feed-item">
-                      <span className="lp3-phone__feed-dot lp3-phone__feed-dot--teal" />
-                      <div>
-                        <strong>Attendance marked</strong>
-                        <em>Period 1 · On time</em>
+                <div className="lp3-live lp3-live--parent">
+                  <div className="lp3-fit">
+                  <div className="par-home par-home--modern lp3-fit__sheet">
+                    <header className="par-home__hero">
+                      <div className="par-home__hero-glow" />
+                      <div className="par-home__hero-inner">
+                        <div className="par-home__hero-main">
+                          <span className="par-home__hero-chip">{t("dash.today")}</span>
+                          <h1 className="par-home__title">
+                            {t("dash.childOverview", { name: "Yafet" })}
+                          </h1>
+                          <p className="par-home__sub">
+                            {SCHOOL} · Grade 11 · Natural B. {t("dash.familyTrackSub")}
+                          </p>
+                        </div>
+                        <div className="par-home__hero-stats">
+                          <div className="par-home__hero-stat">
+                            <strong>{t("landing.mockNotMarked")}</strong>
+                            <span>{t("dash.today")}</span>
+                          </div>
+                          <div className="par-home__hero-stat">
+                            <strong>97.5%</strong>
+                            <span>{t("dash.average")}</span>
+                          </div>
+                          <div className="par-home__hero-stat">
+                            <strong>
+                              <EtbAmount amount={0} maximumFractionDigits={0} symbolSize={14} />
+                            </strong>
+                            <span>{t("dash.feesDue")}</span>
+                          </div>
+                          <div className="par-home__hero-stat par-home__hero-stat--accent">
+                            <strong>4</strong>
+                            <span>{t("dash.alerts")}</span>
+                          </div>
+                        </div>
                       </div>
+                    </header>
+                    <div className="par-child-bar par-child-bar--single">
+                      <span className="par-child-bar__label">{t("common.child")}</span>
+                      <strong className="par-child-bar__name">Yafet Tesfaye</strong>
+                      <span className="par-child-bar__meta">Grade 11 · Natural B</span>
                     </div>
-                    <div className="lp3-phone__feed-item">
-                      <span className="lp3-phone__feed-dot lp3-phone__feed-dot--amber" />
-                      <div>
-                        <strong>Fee reminder</strong>
-                        <em>Term 2 balance due</em>
+                    <section className="par-home__kpis">
+                      <div className="par-home__kpi-card">
+                        <span className="par-home__kpi-icon par-home__kpi-icon--green">
+                          <DashIcon name="attendance" />
+                        </span>
+                        <div>
+                          <p className="par-home__kpi-label">{t("dash.attendance")}</p>
+                          <p className="par-home__kpi-value">92%</p>
+                          <p className="par-home__kpi-hint">{t("dash.overallRate")}</p>
+                        </div>
                       </div>
-                    </div>
+                      <div className="par-home__kpi-card">
+                        <span className="par-home__kpi-icon par-home__kpi-icon--teal">
+                          <DashIcon name="results" />
+                        </span>
+                        <div>
+                          <p className="par-home__kpi-label">{t("dash.results")}</p>
+                          <p className="par-home__kpi-value">97.5%</p>
+                          <p className="par-home__kpi-hint">
+                            {t("dash.publishedCount", { count: 2 })}
+                          </p>
+                        </div>
+                      </div>
+                      <div className="par-home__kpi-card">
+                        <span className="par-home__kpi-icon par-home__kpi-icon--amber">
+                          <DashIcon name="fees" />
+                        </span>
+                        <div>
+                          <p className="par-home__kpi-label">{t("dash.fees")}</p>
+                          <p className="par-home__kpi-value">
+                            <EtbAmount amount={0} maximumFractionDigits={0} symbolSize={16} />
+                          </p>
+                          <p className="par-home__kpi-hint">{t("dash.upToDate")}</p>
+                        </div>
+                      </div>
+                      <div className="par-home__kpi-card">
+                        <span className="par-home__kpi-icon par-home__kpi-icon--slate">
+                          <DashIcon name="calendar" />
+                        </span>
+                        <div>
+                          <p className="par-home__kpi-label">{t("nav.Timetable")}</p>
+                          <p className="par-home__kpi-value">{t("dash.timetableToday")}</p>
+                          <p className="par-home__kpi-hint">{t("dash.classesSchedule")}</p>
+                        </div>
+                      </div>
+                    </section>
                   </div>
-                  <div className="lp3-phone__tiles">
-                    <div>
-                      <span>Fees</span>
-                      <strong><EtbAmount amount={2400} maximumFractionDigits={0} symbolSize={11} /></strong>
-                    </div>
-                    <div>
-                      <span>Results</span>
-                      <strong>Term 2</strong>
-                    </div>
                   </div>
                 </div>
               </PhoneFrame>

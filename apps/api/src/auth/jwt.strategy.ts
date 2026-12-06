@@ -20,7 +20,10 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
     });
   }
 
-  async validate(payload: JwtPayload): Promise<JwtPayload> {
+  async validate(payload: JwtPayload & { sid?: string; purpose?: string }): Promise<JwtPayload> {
+    if (payload.purpose === 'password_reset') {
+      throw new UnauthorizedException('Reset links cannot be used to sign in');
+    }
     if (isPlatformUser(payload)) {
       const platformUser = await this.platformAuthService.validateById(
         payload.id,
@@ -34,6 +37,10 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
     const user = await this.authService.validateUserById(payload.id);
     if (!user) {
       throw new UnauthorizedException('User no longer exists');
+    }
+    if (payload.sid) {
+      await this.authService.assertSessionActive(payload.sid, payload.id);
+      return { ...user, sid: payload.sid };
     }
     return user;
   }

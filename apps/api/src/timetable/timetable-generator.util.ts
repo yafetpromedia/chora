@@ -30,19 +30,6 @@ export type GeneratorResult = {
   unplaced: GeneratorLesson[];
 };
 
-/** Common double-lesson pairs (e.g. Period 3 + 5 same day). */
-const DOUBLE_PERIOD_PAIRS: [number, number][] = [
-  [3, 5],
-  [3, 6],
-  [2, 4],
-  [4, 6],
-  [1, 3],
-  [5, 7],
-  [2, 5],
-  [4, 5],
-  [6, 8],
-];
-
 function classSlotKey(
   gradeId: string,
   sectionId: string | null,
@@ -109,7 +96,11 @@ function orderedWeekdaysForLesson(
   });
 }
 
-function orderedPeriods(periodNumbers: number[], weekday: Weekday, classBusy: Set<string>) {
+function orderedPeriods(
+  periodNumbers: number[],
+  weekday: Weekday,
+  classBusy: Set<string>,
+) {
   return [...periodNumbers].sort((a, b) => {
     const suffixA = `:${weekday}:${a}`;
     const suffixB = `:${weekday}:${b}`;
@@ -188,90 +179,8 @@ export function generateTimetableSchedule(
     placed.push({ ...lesson, weekday, periodNumber });
   };
 
-  const doubleGroups = new Map<string, GeneratorLesson[]>();
-  const singles: GeneratorLesson[] = [];
-
-  for (const lesson of input.lessons) {
-    if (lesson.weeklySessions >= 2) {
-      const list = doubleGroups.get(lesson.classSubjectId) ?? [];
-      list.push(lesson);
-      doubleGroups.set(lesson.classSubjectId, list);
-    } else {
-      singles.push(lesson);
-    }
-  }
-
-  for (const groupLessons of doubleGroups.values()) {
-    const sorted = [...groupLessons].sort(
-      (a, b) => a.sessionIndex - b.sessionIndex,
-    );
-    if (sorted.length < 2) {
-      singles.push(...sorted);
-      continue;
-    }
-
-    const [first, second] = sorted;
-    let done = false;
-    const weekdayOrder = orderedWeekdaysForLesson(
-      first,
-      input.weekdays,
-      classBusy,
-      teacherBusy,
-    );
-
-    for (const weekday of weekdayOrder) {
-      for (const [p1, p2] of DOUBLE_PERIOD_PAIRS) {
-        if (
-          !input.periodNumbers.includes(p1) ||
-          !input.periodNumbers.includes(p2) ||
-          p1 === p2
-        ) {
-          continue;
-        }
-        if (canPlaceSubject(first, weekday, p1) && canPlaceSubject(second, weekday, p2)) {
-          occupy(first, weekday, p1);
-          occupy(second, weekday, p2);
-          done = true;
-          break;
-        }
-        if (canPlaceSubject(first, weekday, p2) && canPlaceSubject(second, weekday, p1)) {
-          occupy(first, weekday, p2);
-          occupy(second, weekday, p1);
-          done = true;
-          break;
-        }
-      }
-      if (done) break;
-    }
-
-    if (!done) {
-      for (const weekday of weekdayOrder) {
-        const periods = orderedPeriods(input.periodNumbers, weekday, classBusy);
-        for (let i = 0; i < periods.length && !done; i++) {
-          for (let j = i + 1; j < periods.length; j++) {
-            const p1 = periods[i];
-            const p2 = periods[j];
-            if (p1 === p2) continue;
-            if (canPlaceSubject(first, weekday, p1) && canPlaceSubject(second, weekday, p2)) {
-              occupy(first, weekday, p1);
-              occupy(second, weekday, p2);
-              done = true;
-              break;
-            }
-          }
-        }
-        if (done) break;
-      }
-    }
-
-    if (!done) {
-      unplaced.push(first, second);
-    }
-
-    for (const extra of sorted.slice(2)) {
-      singles.push(extra);
-    }
-  }
+  const singles = [...input.lessons];
+  const subjectDays = new Set<string>();
 
   const teacherLoad = new Map<string, number>();
   for (const lesson of singles) {
@@ -296,7 +205,11 @@ export function generateTimetableSchedule(
       classBusy,
       teacherBusy,
     );
-    for (const weekday of weekdayOrder) {
+    const openDays = weekdayOrder.filter(
+      (weekday) => !subjectDays.has(`${lesson.classSubjectId}:${weekday}`),
+    );
+    const tryDays = openDays.length > 0 ? openDays : weekdayOrder;
+    for (const weekday of tryDays) {
       for (const periodNumber of orderedPeriods(
         input.periodNumbers,
         weekday,
@@ -304,6 +217,7 @@ export function generateTimetableSchedule(
       )) {
         if (canPlaceSubject(lesson, weekday, periodNumber)) {
           occupy(lesson, weekday, periodNumber);
+          subjectDays.add(`${lesson.classSubjectId}:${weekday}`);
           ok = true;
           break;
         }

@@ -1,4 +1,4 @@
-export type BulkPrintLayout = "6" | "8";
+export type BulkPrintLayout = "6" | "8" | "9" | "10" | "12";
 
 /** Full = same layout as preview (1 student per page). Sheet = mini cards, 6–8 per page. */
 export type IdCardPrintStyle = "full" | "sheet";
