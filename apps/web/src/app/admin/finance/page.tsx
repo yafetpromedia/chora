@@ -32,6 +32,10 @@ import {
   type FinanceAnalytics,
 } from "@/lib/finance";
 import { FeeManagementDashboard } from "@/components/finance/fee-charts";
+import {
+  collectableCashierFees,
+  type CollectableCashierFee,
+} from "@/lib/cashier-fees";
 import { AppToast } from "@/components/ui/app-toast";
 import { AUTH_ROLE_KEY, AUTH_TOKEN_KEY, isSchoolWorkspaceRole } from "@/lib/auth";
 import {
@@ -317,6 +321,24 @@ export default function AdminFinancePage() {
                   <EtbAmount cents={analytics.outstandingCents} symbolSize={16} />
                 ),
               accent: !loading && !!analytics && analytics.outstandingCents > 0,
+            },
+            {
+              label: "Reserved",
+              value:
+                loading || !analytics ? (
+                  "—"
+                ) : (
+                  <EtbAmount cents={analytics.reservedCents ?? 0} symbolSize={16} />
+                ),
+            },
+            {
+              label: "Unattributed collections",
+              value:
+                loading || !analytics ? (
+                  "—"
+                ) : (
+                  <EtbAmount cents={analytics.unattributedCollectedCents ?? 0} symbolSize={16} />
+                ),
             },
             {
               label: "Unpaid",
@@ -789,9 +811,9 @@ export default function AdminFinancePage() {
                   {selectedStudent ? (
                     <StudentFeePicker
                       profileId={selectedStudent.id}
-                      onSelect={(feeId, balance) => {
+                      onSelect={(feeId, availableCents) => {
                         setPayFeeId(feeId);
-                        setPayAmount(String(balance / 100));
+                        setPayAmount(String(availableCents / 100));
                       }}
                     />
                   ) : null}
@@ -894,26 +916,43 @@ function StudentFeePicker({
   onSelect,
 }: {
   profileId: string;
-  onSelect: (feeId: string, balanceCents: number) => void;
+  onSelect: (feeId: string, availableCents: number) => void;
 }) {
-  const [fees, setFees] = useState<Array<{ id: string; label: string; balanceCents: number }>>(
-    [],
-  );
+  const [fees, setFees] = useState<CollectableCashierFee[]>([]);
+  const [loaded, setLoaded] = useState(false);
+  const [note, setNote] = useState<string | null>(null);
 
   useEffect(() => {
+    setLoaded(false);
+    setNote(null);
     void import("@/lib/finance").then(({ getStudentFinanceSummary }) =>
-      getStudentFinanceSummary(profileId).then((s) =>
-        setFees(
-          s.fees
-            .filter((f) => f.balanceCents > 0)
-            .map((f) => ({ id: f.id, label: f.label, balanceCents: f.balanceCents })),
-        ),
-      ),
+      getStudentFinanceSummary(profileId)
+        .then((s) => {
+          setFees(collectableCashierFees(s.fees));
+          setLoaded(true);
+        })
+        .catch(() => {
+          setFees([]);
+          setNote("Fees could not be loaded.");
+          setLoaded(true);
+        }),
     );
   }, [profileId]);
 
+  if (!loaded) {
+    return <p className="fin-v2__hint">Loading fees…</p>;
+  }
+
+  if (note) {
+    return <p className="fin-v2__hint">{note}</p>;
+  }
+
   if (fees.length === 0) {
-    return <p className="fin-v2__hint">No outstanding fees for this student.</p>;
+    return (
+      <p className="fin-v2__hint">
+        No amount is available to collect. Reserved holds are not collectable.
+      </p>
+    );
   }
 
   return (
@@ -922,12 +961,13 @@ function StudentFeePicker({
       <select
         onChange={(e) => {
           const fee = fees.find((f) => f.id === e.target.value);
-          if (fee) onSelect(fee.id, fee.balanceCents);
+          if (fee) onSelect(fee.id, fee.availableCents);
         }}
       >
         {fees.map((f) => (
           <option key={f.id} value={f.id}>
-            {f.label} — {(f.balanceCents / 100).toFixed(0)} ETB
+            {f.label} — available {(f.availableCents / 100).toFixed(2)} ETB; paid{" "}
+            {(f.paidCents / 100).toFixed(2)}; reserved {(f.reservedCents / 100).toFixed(2)}
           </option>
         ))}
       </select>

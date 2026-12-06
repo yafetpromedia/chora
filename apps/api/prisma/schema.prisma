@@ -145,6 +145,12 @@ enum PaymentStatus {
   FAILED
 }
 
+/// BRANCH is one campus. UNATTRIBUTED means the receipt has no campus, including historical receipts.
+enum PaymentBranchAttribution {
+  UNATTRIBUTED
+  BRANCH
+}
+
 enum ResultWorkflowStatus {
   DRAFT
   SUBMITTED
@@ -308,6 +314,8 @@ model School {
   admissionPlacementRules AdmissionPlacementRule[]
   feeTypes       FeeType[]
   feeSchedules   FeeSchedule[]
+  branches       Branch[]
+  employeeBranchAllocations EmployeeBranchAllocation[]
   roleTemplates  RoleTemplate[]
   platformInvoices PlatformInvoice[]
   platformPaymentProofs PlatformPaymentProof[]
@@ -644,6 +652,7 @@ model User {
   supervisedEmployees      EmployeeProfile[]  @relation("EmployeeSupervisor")
   employmentHistoriesChanged EmploymentHistory[] @relation("EmploymentHistoryChangedBy")
   compensations            EmployeeCompensation[] @relation("EmployeeCompensationSubject")
+  employeeBranchAllocations EmployeeBranchAllocation[]
   compensationsApproved    EmployeeCompensation[] @relation("EmployeeCompensationApprovedBy")
   payrollRunsApproved      PayrollRun[]           @relation("PayrollRunApprovedBy")
   payrollAdjustmentsCreated PayrollAdjustment[]   @relation("PayrollAdjustmentCreatedBy")
@@ -1373,10 +1382,15 @@ model EmployeeCompensation {
   reason           String
   approvedById     String?
   approvedBy       User?                      @relation("EmployeeCompensationApprovedBy", fields: [approvedById], references: [id], onDelete: SetNull)
+  /// Set when an approved historical snapshot has no source id and this version covers that period end.
+  historyLocked    Boolean                    @default(false)
+  historyLockReason String?
   lines            EmployeeCompensationLine[]
+  payrollSnapshots PayrollEmployeeSnapshot[]
   createdAt        DateTime                   @default(now())
   updatedAt        DateTime                   @updatedAt
 
+  @@unique([id, effectiveFrom])
   @@index([schoolId, userId, effectiveFrom])
   @@index([schoolId, effectiveFrom])
 }
@@ -1496,6 +1510,7 @@ model PayrollRun {
   createdAt       DateTime           @default(now())
   updatedAt       DateTime           @updatedAt
 
+  @@unique([id, periodId])
   @@index([schoolId, status])
   @@index([periodId])
 }
@@ -1504,14 +1519,27 @@ model PayrollEmployeeSnapshot {
   id               String        @id @default(cuid())
   schoolId         String
   runId            String
-  run              PayrollRun    @relation(fields: [runId], references: [id], onDelete: Cascade)
+  payPeriodId      String
+  run              PayrollRun    @relation(fields: [runId, payPeriodId], references: [id, periodId], onDelete: Cascade)
   userId           String
+  paySlot          String        @default("primary")
+  compensationId   String?
+  compensation     EmployeeCompensation? @relation(fields: [compensationId, compensationEffectiveFrom], references: [id, effectiveFrom], onDelete: Restrict)
+  compensationEffectiveFrom DateTime? @db.Date
+  sourceAllocationId String?
+  sourceAllocation EmployeeBranchAllocation? @relation(fields: [sourceAllocationId, sourceAllocationEffectiveFrom], references: [id, effectiveFrom], onDelete: Restrict)
+  sourceAllocationEffectiveFrom DateTime? @db.Date
   employeeCode     String
   employeeName     String
   positionName     String?
   departmentName   String?
   payFrequency     PayFrequency
   basicCents       Int
+  capturedBasicAmountCents Int?
+  capturedHourlyRateCents Int?
+  capturedDailyRateCents Int?
+  capturedWorkedMinutes Int?
+  capturedPayableDays Int?
   grossCents       Int
   deductionCents   Int
   netCents         Int
@@ -1521,6 +1549,7 @@ model PayrollEmployeeSnapshot {
   leaveDaysPaid    Int           @default(0)
   leaveDaysUnpaid  Int           @default(0)
   lines            PayrollLine[]
+  costAllocations  PayrollCostAllocation[]
   payslip          Payslip?
   payment          PayrollPayment?
   createdAt        DateTime      @default(now())
@@ -1528,6 +1557,7 @@ model PayrollEmployeeSnapshot {
   @@unique([runId, userId])
   @@index([schoolId, runId])
   @@index([userId])
+  @@index([payPeriodId, userId])
 }
 
 model PayrollLine {
@@ -2545,11 +2575,15 @@ model StudentFee {
   dueDate          DateTime         @db.Date
   status           StudentFeeStatus @default(PENDING)
   isScholarship    Boolean          @default(false)
+  branchId         String?
+  branch           Branch?          @relation(fields: [branchId, schoolId], references: [id, schoolId])
   installments     FeeInstallment[]
   allocations      PaymentAllocation[]
+  holds            PaymentFeeHold[]
   createdAt        DateTime         @default(now())
   updatedAt        DateTime         @updatedAt
 
+  @@unique([id, schoolId, studentProfileId])
   @@index([schoolId, studentProfileId])
   @@index([schoolId, status, dueDate])
 }
@@ -2564,8 +2598,10 @@ model FeeInstallment {
   paidAmountCents Int              @default(0)
   status          StudentFeeStatus @default(PENDING)
   allocations     PaymentAllocation[]
+  holds           PaymentFeeHold[]
 
   @@unique([studentFeeId, number])
+  @@unique([id, studentFeeId])
 }
 
 model Payment {
@@ -2584,9 +2620,14 @@ model Payment {
   recordedBy       String?
   recorder         User?               @relation("PaymentsRecordedBy", fields: [recordedBy], references: [id])
   paidAt           DateTime            @default(now())
+  branchAttribution PaymentBranchAttribution @default(UNATTRIBUTED)
+  branchId         String?
+  branch           Branch?             @relation(fields: [branchId, schoolId], references: [id, schoolId])
   allocations      PaymentAllocation[]
+  holds            PaymentFeeHold[]
   createdAt        DateTime            @default(now())
 
+  @@unique([id, schoolId, studentProfileId])
   @@index([schoolId, paidAt])
   @@index([studentProfileId])
 }
@@ -2603,6 +2644,89 @@ model PaymentAllocation {
 
   @@index([paymentId])
   @@index([studentFeeId])
+}
+
+/// A campus of a school. Finance and payroll reference it. Academic records are not branch-scoped in this migration.
+model Branch {
+  id          String   @id @default(cuid())
+  schoolId    String
+  school      School   @relation(fields: [schoolId], references: [id], onDelete: Cascade)
+  name        String
+  code        String
+  isDefault   Boolean  @default(false)
+  payments    Payment[]
+  studentFees StudentFee[]
+  allocationLines EmployeeBranchAllocationLine[]
+  costAllocations PayrollCostAllocation[]
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@unique([id, schoolId])
+  @@unique([schoolId, code])
+  @@index([schoolId])
+}
+
+/// Pending reservation. Not revenue. Converted into a PaymentAllocation on approval.
+model PaymentFeeHold {
+  id               String          @id @default(cuid())
+  paymentId        String
+  schoolId         String
+  studentProfileId String
+  studentFeeId     String
+  installmentId    String?
+  amountCents      Int
+  payment          Payment         @relation(fields: [paymentId, schoolId, studentProfileId], references: [id, schoolId, studentProfileId], onDelete: Cascade)
+  studentFee       StudentFee      @relation(fields: [studentFeeId, schoolId, studentProfileId], references: [id, schoolId, studentProfileId])
+  installment      FeeInstallment? @relation(fields: [installmentId, studentFeeId], references: [id, studentFeeId])
+  createdAt        DateTime        @default(now())
+
+  @@index([paymentId])
+  @@index([studentFeeId])
+  @@index([installmentId])
+}
+
+/// One effective-dated split of a person's employer cost across branches.
+model EmployeeBranchAllocation {
+  id            String   @id @default(cuid())
+  schoolId      String
+  school        School   @relation(fields: [schoolId], references: [id], onDelete: Cascade)
+  userId        String
+  user          User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  effectiveFrom DateTime @db.Date
+  effectiveTo   DateTime? @db.Date
+  lines         EmployeeBranchAllocationLine[]
+  snapshots     PayrollEmployeeSnapshot[]
+  createdAt     DateTime @default(now())
+
+  @@unique([id, effectiveFrom])
+  @@index([schoolId, userId, effectiveFrom])
+}
+
+model EmployeeBranchAllocationLine {
+  id           String                   @id @default(cuid())
+  allocationId String
+  schoolId     String
+  branchId     String
+  weightBp     Int
+  allocation   EmployeeBranchAllocation @relation(fields: [allocationId], references: [id], onDelete: Cascade)
+  branch       Branch                   @relation(fields: [branchId, schoolId], references: [id, schoolId])
+
+  @@unique([allocationId, branchId])
+  @@index([schoolId, branchId])
+}
+
+/// Employer-cost split copied onto a payroll snapshot. Net pay stays on the snapshot.
+model PayrollCostAllocation {
+  id            String                  @id @default(cuid())
+  snapshotId    String
+  schoolId      String
+  branchId      String
+  weightBp      Int
+  employerCents Int
+  snapshot      PayrollEmployeeSnapshot @relation(fields: [snapshotId], references: [id], onDelete: Cascade)
+  branch        Branch                  @relation(fields: [branchId, schoolId], references: [id, schoolId])
+
+  @@unique([snapshotId, branchId])
 }
 
 model LibraryCategory {

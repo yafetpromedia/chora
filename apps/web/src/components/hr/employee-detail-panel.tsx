@@ -359,9 +359,11 @@ export function EmployeeDetailPanel({ userId }: { userId: string }) {
                   <tr key={c.id}>
                     <td>
                       {String(c.effectiveFrom).slice(0, 10)}
-                      {c.effectiveTo
-                        ? ` → ${String(c.effectiveTo).slice(0, 10)}`
-                        : t("employeeDetailUi.effectiveToCurrent")}
+                      {c.coveredThrough
+                        ? ` → ${c.coveredThrough}`
+                        : c.effectiveTo
+                          ? ` → ${String(c.effectiveTo).slice(0, 10)}`
+                          : t("employeeDetailUi.effectiveToCurrent")}
                     </td>
                     <td>{c.payFrequency}</td>
                     <td>

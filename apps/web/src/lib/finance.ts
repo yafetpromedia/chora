@@ -39,6 +39,12 @@ export type FinanceAnalytics = {
   expectedRevenueCents: number;
   collectedCents: number;
   outstandingCents: number;
+  reservedCents?: number;
+  availableCents?: number;
+  unattributedCollectedCents?: number;
+  branchCollectedCents?: number;
+  schoolCollectedCents?: number;
+  branchCollections?: { branchId: string; collectedCents: number }[];
   collectedThisMonthCents: number;
   paidStudents: number;
   unpaidStudents: number;
@@ -53,13 +59,17 @@ export type StudentFinanceSummary = {
   totalDueCents: number;
   totalPaidCents: number;
   outstandingCents: number;
+  reservedCents?: number;
+  availableCents?: number;
   fees: Array<{
     id: string;
     label: string;
     feeType: string;
     amountDueCents: number;
     paidAmountCents: number;
+    reservedCents?: number;
     balanceCents: number;
+    availableCents?: number;
     dueDate: string;
     status: string;
   }>;
@@ -98,6 +108,8 @@ export type ParentFeesDue = {
   student: { profileId: string; name: string; grade: string; section: string | null };
   items: Array<{ id: string; label: string; amountCents: number; dueDate: string; status: string }>;
   totalDueCents: number;
+  reservedCents?: number;
+  availableCents?: number;
   pendingSubmissions: PendingPaymentSubmission[];
   paymentInstructions: {
     methods: ParentPayMethod[];

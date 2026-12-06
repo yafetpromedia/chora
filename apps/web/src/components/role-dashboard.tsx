@@ -84,6 +84,10 @@ function attendanceStatusLabel(status: string, t: (key: string) => string) {
   return status.charAt(0).toUpperCase() + status.slice(1);
 }
 
+function isDisplayStat(value: unknown): value is string | number {
+  return typeof value === "string" || typeof value === "number";
+}
+
 function formatStatValue(key: string, value: string | number) {
   if (key === "attendanceRate" && typeof value === "number") {
     return `${value}%`;
@@ -129,13 +133,18 @@ export function RoleDashboard({ role }: Props) {
   const stats = useMemo(() => {
     if (!dashboard) return [];
     return Object.entries(dashboard)
-      .filter(
-        ([key]) =>
-          key !== "day" &&
-          key !== "classGroup" &&
-          key !== "classGroupLeader" &&
-          key !== "isClassGroupLeader",
-      )
+      .filter((entry): entry is [string, string | number] => {
+        const [key, value] = entry;
+        if (
+          key === "day" ||
+          key === "classGroup" ||
+          key === "classGroupLeader" ||
+          key === "isClassGroupLeader"
+        ) {
+          return false;
+        }
+        return isDisplayStat(value);
+      })
       .map(([key, value]) => {
         const config = STAT_LABELS[key];
         return {

@@ -92,7 +92,11 @@ export function FinanceOfficerDashboard({ error }: Props) {
               <div>
                 <p className="dash-admin-kpi__label">{t("adminDash.outstanding")}</p>
                 <p className="dash-admin-kpi__value"><EtbAmount cents={finance.outstandingCents} symbolSize={18} /></p>
-                <p className="dash-admin-kpi__hint">{t("staffDash.unpaidBalances")}</p>
+                <p className="dash-admin-kpi__hint">
+                  {finance.reservedCents
+                    ? <>Reserved <EtbAmount cents={finance.reservedCents} symbolSize={12} /></>
+                    : t("staffDash.unpaidBalances")}
+                </p>
               </div>
             </Link>
 

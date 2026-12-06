@@ -113,7 +113,8 @@ function ParentFeesPageContent() {
     void getParentFeesDue(selectedId)
       .then((d) => {
         setDue(d);
-        setPayAmount(d.totalDueCents > 0 ? String(d.totalDueCents / 100) : "");
+        const payable = d.availableCents ?? d.totalDueCents;
+        setPayAmount(payable > 0 ? String(payable / 100) : "");
         setPayMethod(defaultMethod(d.paymentInstructions.methods));
       })
       .catch((err) => setError(err instanceof Error ? err.message : "Load failed"));
@@ -298,6 +299,11 @@ function ParentFeesPageContent() {
                       symbolSize={18}
                     />
                   </strong>
+                  {due?.reservedCents ? (
+                    <span className="stu-fees__balance-label">
+                      Reserved <EtbAmount cents={due.reservedCents} symbolSize={14} />
+                    </span>
+                  ) : null}
                 </div>
               </div>
             </header>

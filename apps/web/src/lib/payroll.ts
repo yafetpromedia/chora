@@ -156,6 +156,7 @@ export async function listEmployeeCompensation(userId: string) {
       dailyRateCents: number | null;
       effectiveFrom: string;
       effectiveTo: string | null;
+      coveredThrough?: string | null;
       reason: string;
       lines: Array<{
         amountCents: number | null;

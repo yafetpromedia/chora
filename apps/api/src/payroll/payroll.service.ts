@@ -20,6 +20,15 @@ import {
   StaffAttendanceStatus,
   UserRole,
 } from '@prisma/client';
+import { largestRemainderCents, lastCoveredDay } from '../finance/fee-balance';
+import { planDefaultBranchAllocation } from './default-branch-allocation';
+import { assertHistoricalCompensationChange } from './historical-source-protection';
+import { assertPayrollSnapshotSource } from './payroll-source';
+import {
+  assertHistoricalSnapshotsWritable,
+  assertNoPrimarySnapshot,
+  isPrimarySnapshotConflict,
+} from './payroll-snapshot-guard';
 import { PrismaService } from '../prisma/prisma.service';
 import {
   CreateEmployeeCompensationDto,
@@ -263,7 +272,7 @@ export class PayrollService {
   // ── Compensation history ──────────────────────────────────────────────
 
   async listCompensation(schoolId: string, userId: string) {
-    return this.prisma.employeeCompensation.findMany({
+    const rows = await this.prisma.employeeCompensation.findMany({
       where: { schoolId, userId },
       include: {
         lines: { include: { component: true } },
@@ -271,6 +280,10 @@ export class PayrollService {
       },
       orderBy: { effectiveFrom: 'desc' },
     });
+    return rows.map((row) => ({
+      ...row,
+      coveredThrough: lastCoveredDay(row.effectiveTo),
+    }));
   }
 
   async getEffectiveCompensation(schoolId: string, userId: string, asOf: Date) {
@@ -279,7 +292,7 @@ export class PayrollService {
         schoolId,
         userId,
         effectiveFrom: { lte: asOf },
-        OR: [{ effectiveTo: null }, { effectiveTo: { gte: asOf } }],
+        OR: [{ effectiveTo: null }, { effectiveTo: { gt: asOf } }],
       },
       include: { lines: { include: { component: true } } },
       orderBy: { effectiveFrom: 'desc' },
@@ -323,10 +336,26 @@ export class PayrollService {
 
     return this.prisma.$transaction(async (tx) => {
       if (prev) {
-        const end = new Date(from.getTime() - 86400000);
+        if (prev.effectiveFrom >= from) {
+          throw new BadRequestException(
+            'New compensation must start after the current version',
+          );
+        }
+        try {
+          assertHistoricalCompensationChange({
+            historyLocked: prev.historyLocked,
+            changedFields: ['effectiveTo'],
+          });
+        } catch (error) {
+          throw new BadRequestException(
+            error instanceof Error
+              ? error.message
+              : 'Protected historical compensation fields are immutable',
+          );
+        }
         await tx.employeeCompensation.update({
           where: { id: prev.id },
-          data: { effectiveTo: end },
+          data: { effectiveTo: from },
         });
       }
       const created = await tx.employeeCompensation.create({
@@ -352,6 +381,40 @@ export class PayrollService {
         },
         include: { lines: { include: { component: true } } },
       });
+      const existingAllocations = await tx.employeeBranchAllocation.findMany({
+        where: { schoolId, userId },
+        select: { effectiveFrom: true, effectiveTo: true },
+      });
+      const defaultBranch = await tx.branch.findFirst({
+        where: { schoolId, isDefault: true },
+        select: { id: true },
+      });
+      const allocationPlan = planDefaultBranchAllocation({
+        effectiveFrom: from,
+        existing: existingAllocations,
+        defaultBranchId: defaultBranch?.id ?? null,
+      });
+      if (allocationPlan.action === 'reject') {
+        throw new BadRequestException(allocationPlan.message);
+      }
+      if (allocationPlan.action === 'create') {
+        await tx.employeeBranchAllocation.create({
+          data: {
+            schoolId,
+            userId,
+            effectiveFrom: allocationPlan.effectiveFrom,
+            lines: {
+              create: [
+                {
+                  schoolId,
+                  branchId: allocationPlan.branchId,
+                  weightBp: allocationPlan.weightBp,
+                },
+              ],
+            },
+          },
+        });
+      }
       await this.audit(
         tx,
         schoolId,
@@ -485,11 +548,38 @@ export class PayrollService {
     });
 
     await this.prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT id FROM "PayrollRun" WHERE id = ${runId} FOR UPDATE`;
+      const locked = await tx.payrollRun.findFirst({
+        where: { id: runId, schoolId },
+      });
+      if (
+        !locked ||
+        (locked.status !== PayrollRunStatus.DRAFT &&
+          locked.status !== PayrollRunStatus.CALCULATED &&
+          locked.status !== PayrollRunStatus.UNDER_REVIEW)
+      ) {
+        throw new BadRequestException(
+          'Payroll cannot be recalculated in this status',
+        );
+      }
+      const statusBeforeRecalculation = locked.status;
       await tx.payrollRun.update({
         where: { id: runId },
         data: { status: PayrollRunStatus.CALCULATING },
       });
+      try {
+        assertHistoricalSnapshotsWritable(statusBeforeRecalculation);
+      } catch (error) {
+        throw new BadRequestException(
+          error instanceof Error
+            ? error.message
+            : 'Historical payroll snapshots cannot be changed',
+        );
+      }
       await tx.payrollEmployeeSnapshot.deleteMany({ where: { runId } });
+      const adjustments = await tx.payrollAdjustment.findMany({
+        where: { schoolId, runId },
+      });
 
       for (const user of users) {
         const comp = await tx.employeeCompensation.findFirst({
@@ -497,12 +587,27 @@ export class PayrollService {
             schoolId,
             userId: user.id,
             effectiveFrom: { lte: asOf },
-            OR: [{ effectiveTo: null }, { effectiveTo: { gte: asOf } }],
+            OR: [{ effectiveTo: null }, { effectiveTo: { gt: asOf } }],
           },
           include: { lines: { include: { component: true } } },
           orderBy: { effectiveFrom: 'desc' },
         });
         if (!comp) continue;
+
+        const allocation = await tx.employeeBranchAllocation.findFirst({
+          where: {
+            schoolId,
+            userId: user.id,
+            effectiveFrom: { lte: asOf },
+            OR: [{ effectiveTo: null }, { effectiveTo: { gt: asOf } }],
+          },
+          include: { lines: true },
+        });
+        if (!allocation || allocation.lines.length === 0) {
+          throw new BadRequestException(
+            `No branch allocation covers this payroll period for ${user.firstName} ${user.lastName}`,
+          );
+        }
 
         const att = await tx.staffAttendanceRecord.findMany({
           where: {
@@ -592,10 +697,15 @@ export class PayrollService {
 
         // Basic / frequency earnings
         let basicCents = comp.basicAmountCents;
+        let capturedWorkedMinutes: number | null = null;
+        let capturedPayableDays: number | null = null;
         if (comp.payFrequency === PayFrequency.HOURLY) {
-          const worked = att.reduce((s, r) => s + (r.workedMinutes ?? 0), 0);
+          capturedWorkedMinutes = att.reduce(
+            (s, r) => s + (r.workedMinutes ?? 0),
+            0,
+          );
           basicCents = minutesToHourCents(
-            worked,
+            capturedWorkedMinutes,
             comp.hourlyRateCents ?? 0,
             10_000,
           );
@@ -616,7 +726,8 @@ export class PayrollService {
             }
           }
           for (const k of paidLeaveKeys) payableKeys.add(k);
-          basicCents = (comp.dailyRateCents ?? 0) * payableKeys.size;
+          capturedPayableDays = payableKeys.size;
+          basicCents = (comp.dailyRateCents ?? 0) * capturedPayableDays;
         }
 
         earningLines.push({
@@ -703,7 +814,7 @@ export class PayrollService {
         }
 
         // Adjustments
-        for (const adj of run.adjustments.filter((a) => a.userId === user.id)) {
+        for (const adj of adjustments.filter((a) => a.userId === user.id)) {
           const earnTypes: PayrollAdjustmentType[] = [
             PayrollAdjustmentType.BONUS,
             PayrollAdjustmentType.ALLOWANCE,
@@ -734,18 +845,52 @@ export class PayrollService {
           grossCents + sumCents(employerLines.map((l) => l.amountCents));
         const netCents = Math.max(0, grossCents - deductionCents);
 
-        const snapshot = await tx.payrollEmployeeSnapshot.create({
+        const employeeName = `${user.firstName} ${user.lastName}`.trim();
+        await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtext('chora-payroll-primary'), hashtext(${`${run.periodId}:${user.id}`}))`;
+        const duplicatePrimary = await tx.payrollEmployeeSnapshot.findFirst({
+          where: {
+            payPeriodId: run.periodId,
+            userId: user.id,
+            paySlot: 'primary',
+            NOT: { runId },
+          },
+          select: { id: true },
+        });
+        try {
+          assertNoPrimarySnapshot(duplicatePrimary != null, employeeName);
+        } catch (error) {
+          throw new BadRequestException(
+            error instanceof Error
+              ? error.message
+              : 'A primary payroll snapshot already exists for this employee and period',
+          );
+        }
+
+        let snapshot;
+        try {
+          snapshot = await tx.payrollEmployeeSnapshot.create({
           data: {
             schoolId,
             runId,
+            payPeriodId: run.periodId,
+            paySlot: 'primary',
+            compensationId: comp.id,
+            compensationEffectiveFrom: comp.effectiveFrom,
+            sourceAllocationId: allocation.id,
+            sourceAllocationEffectiveFrom: allocation.effectiveFrom,
             userId: user.id,
             employeeCode:
               user.employeeProfile?.employeeCode ?? user.id.slice(0, 8),
-            employeeName: `${user.firstName} ${user.lastName}`.trim(),
+            employeeName,
             positionName: user.employeeProfile?.hrPosition?.name ?? null,
             departmentName: user.employeeProfile?.hrDepartment?.name ?? null,
             payFrequency: comp.payFrequency,
             basicCents,
+            capturedBasicAmountCents: comp.basicAmountCents,
+            capturedHourlyRateCents: comp.hourlyRateCents,
+            capturedDailyRateCents: comp.dailyRateCents,
+            capturedWorkedMinutes,
+            capturedPayableDays,
             grossCents,
             deductionCents,
             netCents,
@@ -758,6 +903,31 @@ export class PayrollService {
               create: [...earningLines, ...deductionLines, ...employerLines],
             },
           },
+        });
+        } catch (error) {
+          if (isPrimarySnapshotConflict(error)) {
+            throw new BadRequestException(
+              `A primary payroll snapshot already exists for ${employeeName} in this period`,
+            );
+          }
+          throw error;
+        }
+
+        const split = largestRemainderCents(
+          employerCostCents,
+          allocation.lines.map((line) => ({
+            branchId: line.branchId,
+            weightBp: line.weightBp,
+          })),
+        );
+        await tx.payrollCostAllocation.createMany({
+          data: split.map((row) => ({
+            snapshotId: snapshot.id,
+            schoolId,
+            branchId: row.branchId,
+            weightBp: row.weightBp,
+            employerCents: row.employerCents,
+          })),
         });
 
         const payload = {
@@ -841,7 +1011,6 @@ export class PayrollService {
     runId: string,
     dto: PayrollAdjustmentDto,
   ) {
-    const run = await this.assertEditableRun(schoolId, runId);
     if (!dto.reason?.trim()) {
       throw new BadRequestException('Adjustment reason is required');
     }
@@ -856,29 +1025,37 @@ export class PayrollService {
     if (!employee) {
       throw new BadRequestException('Employee not found in this school');
     }
-    const row = await this.prisma.payrollAdjustment.create({
-      data: {
+    return this.prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT id FROM "PayrollRun" WHERE id = ${runId} AND "schoolId" = ${schoolId} FOR UPDATE`;
+      const run = await tx.payrollRun.findFirst({
+        where: { id: runId, schoolId },
+      });
+      if (!run) throw new NotFoundException('Run not found');
+      this.assertRunAcceptsAdjustment(run.status);
+      const row = await tx.payrollAdjustment.create({
+        data: {
+          schoolId,
+          runId: run.id,
+          userId: dto.userId,
+          type: dto.type,
+          amountCents: dto.amountCents,
+          reason: dto.reason.trim(),
+          createdById: actorId,
+        },
+      });
+      await this.audit(
+        tx,
         schoolId,
-        runId: run.id,
-        userId: dto.userId,
-        type: dto.type,
-        amountCents: dto.amountCents,
-        reason: dto.reason.trim(),
-        createdById: actorId,
-      },
+        actorId,
+        'PayrollAdjustment',
+        row.id,
+        'created',
+        null,
+        row,
+        dto.reason,
+      );
+      return row;
     });
-    await this.audit(
-      this.prisma,
-      schoolId,
-      actorId,
-      'PayrollAdjustment',
-      row.id,
-      'created',
-      null,
-      row,
-      dto.reason,
-    );
-    return row;
   }
 
   async approve(schoolId: string, actorId: string, runId: string) {
@@ -892,13 +1069,17 @@ export class PayrollService {
     ) {
       throw new BadRequestException('Only calculated payroll can be approved');
     }
-    const updated = await this.prisma.payrollRun.update({
-      where: { id: runId },
-      data: {
-        status: PayrollRunStatus.APPROVED,
-        approvedAt: new Date(),
-        approvedById: actorId,
-      },
+    const updated = await this.prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT id FROM "PayrollRun" WHERE id = ${runId} FOR UPDATE`;
+      await this.assertCapturedSources(tx, schoolId, runId);
+      return tx.payrollRun.update({
+        where: { id: runId },
+        data: {
+          status: PayrollRunStatus.APPROVED,
+          approvedAt: new Date(),
+          approvedById: actorId,
+        },
+      });
     });
     await this.audit(
       this.prisma,
@@ -1290,19 +1471,216 @@ export class PayrollService {
 
   // ── helpers ───────────────────────────────────────────────────────────
 
-  private async assertEditableRun(schoolId: string, runId: string) {
-    const run = await this.prisma.payrollRun.findFirst({
-      where: { id: runId, schoolId },
+  async createBranchAllocationVersion(
+    schoolId: string,
+    userId: string,
+    input: {
+      effectiveFrom: string;
+      lines: Array<{ branchId: string; weightBp: number }>;
+    },
+  ) {
+    const from = parseDate(input.effectiveFrom);
+    const weight = input.lines.reduce((sum, line) => sum + line.weightBp, 0);
+    if (weight !== 10000) {
+      throw new BadRequestException('Branch weights must sum to 10000');
+    }
+    const user = await this.prisma.user.findFirst({
+      where: {
+        id: userId,
+        schoolId,
+        role: { in: [UserRole.admin, UserRole.staff, UserRole.teacher] },
+      },
     });
-    if (!run) throw new NotFoundException('Run not found');
+    if (!user) throw new NotFoundException('Employee not found');
+    return this.prisma.$transaction(async (tx) => {
+      const branches = await tx.branch.findMany({
+        where: {
+          schoolId,
+          id: { in: input.lines.map((line) => line.branchId) },
+        },
+        select: { id: true },
+      });
+      if (branches.length !== new Set(input.lines.map((line) => line.branchId)).size) {
+        throw new BadRequestException('Each branch must belong to this school');
+      }
+      const prev = await tx.employeeBranchAllocation.findFirst({
+        where: { schoolId, userId, effectiveTo: null },
+        orderBy: { effectiveFrom: 'desc' },
+      });
+      if (prev) {
+        if (prev.effectiveFrom >= from) {
+          throw new BadRequestException(
+            'New allocation must start after the current version',
+          );
+        }
+        await tx.employeeBranchAllocation.update({
+          where: { id: prev.id },
+          data: { effectiveTo: from },
+        });
+      }
+      return tx.employeeBranchAllocation.create({
+        data: {
+          schoolId,
+          userId,
+          effectiveFrom: from,
+          lines: {
+            create: input.lines.map((line) => ({
+              schoolId,
+              branchId: line.branchId,
+              weightBp: line.weightBp,
+            })),
+          },
+        },
+        include: { lines: true },
+      });
+    });
+  }
+
+  private async assertCapturedSources(
+    tx: Prisma.TransactionClient,
+    schoolId: string,
+    runId: string,
+  ) {
+    const snapshots = await tx.payrollEmployeeSnapshot.findMany({
+      where: { runId, schoolId },
+      include: {
+        compensation: true,
+        sourceAllocation: { include: { lines: true } },
+        costAllocations: true,
+        run: { include: { period: true } },
+      },
+    });
+    if (snapshots.length === 0) {
+      throw new BadRequestException('Payroll has no employee snapshots');
+    }
+    for (const snapshot of snapshots) {
+      try {
+        assertPayrollSnapshotSource({
+          schoolId,
+          userId: snapshot.userId,
+          payFrequency: snapshot.payFrequency,
+          basicCents: snapshot.basicCents,
+          capturedBasicAmountCents: snapshot.capturedBasicAmountCents,
+          capturedHourlyRateCents: snapshot.capturedHourlyRateCents,
+          capturedDailyRateCents: snapshot.capturedDailyRateCents,
+          capturedWorkedMinutes: snapshot.capturedWorkedMinutes,
+          capturedPayableDays: snapshot.capturedPayableDays,
+          compensationId: snapshot.compensationId,
+          compensationEffectiveFrom: snapshot.compensationEffectiveFrom,
+          sourceAllocationId: snapshot.sourceAllocationId,
+          sourceAllocationEffectiveFrom: snapshot.sourceAllocationEffectiveFrom,
+          periodEnd: snapshot.run.period.endDate,
+          employerCostCents: snapshot.employerCostCents,
+          compensation: snapshot.compensation,
+          allocation: snapshot.sourceAllocation,
+          costAllocations: snapshot.costAllocations,
+          allocationLines: snapshot.sourceAllocation?.lines ?? [],
+        });
+      } catch (error) {
+        throw new BadRequestException(
+          error instanceof Error
+            ? error.message
+            : 'Snapshot does not match its captured source',
+        );
+      }
+    }
+  }
+
+  async listHistoricalSourceGaps(schoolId: string) {
+    const [unsourcedSnapshots, protectedCompensation] = await Promise.all([
+      this.prisma.payrollEmployeeSnapshot.findMany({
+        where: {
+          schoolId,
+          compensationId: null,
+          run: {
+            status: {
+              in: [
+                PayrollRunStatus.APPROVED,
+                PayrollRunStatus.PAID,
+                PayrollRunStatus.CLOSED,
+              ],
+            },
+          },
+        },
+        select: {
+          id: true,
+          userId: true,
+          employeeName: true,
+          runId: true,
+          basicCents: true,
+          grossCents: true,
+          netCents: true,
+          compensationId: true,
+          sourceAllocationId: true,
+          run: {
+            select: {
+              status: true,
+              period: {
+                select: {
+                  id: true,
+                  label: true,
+                  startDate: true,
+                  endDate: true,
+                },
+              },
+            },
+          },
+        },
+      }),
+      this.prisma.employeeCompensation.findMany({
+        where: { schoolId, historyLocked: true },
+        select: {
+          id: true,
+          userId: true,
+          effectiveFrom: true,
+          effectiveTo: true,
+          historyLockReason: true,
+          payFrequency: true,
+          basicAmountCents: true,
+        },
+      }),
+    ]);
+    const userIds = [...new Set(protectedCompensation.map((row) => row.userId))];
+    const unlocked =
+      userIds.length === 0
+        ? []
+        : await this.prisma.employeeCompensation.findMany({
+            where: { schoolId, userId: { in: userIds }, historyLocked: false },
+            select: {
+              id: true,
+              userId: true,
+              effectiveFrom: true,
+              effectiveTo: true,
+              historyLocked: true,
+              payFrequency: true,
+              basicAmountCents: true,
+            },
+            orderBy: { effectiveFrom: 'asc' },
+          });
+    const successorVersions = unlocked.filter((row) =>
+      protectedCompensation.some(
+        (locked) =>
+          locked.userId === row.userId &&
+          locked.effectiveTo != null &&
+          row.effectiveFrom >= locked.effectiveTo,
+      ),
+    );
+    return { unsourcedSnapshots, protectedCompensation, successorVersions };
+  }
+
+  private assertRunAcceptsAdjustment(status: PayrollRunStatus) {
+    if (status === PayrollRunStatus.CALCULATING) {
+      throw new BadRequestException(
+        'Payroll calculation is in progress. Submit the adjustment after it finishes.',
+      );
+    }
     if (
-      run.status === PayrollRunStatus.APPROVED ||
-      run.status === PayrollRunStatus.PAID ||
-      run.status === PayrollRunStatus.CLOSED
+      status === PayrollRunStatus.APPROVED ||
+      status === PayrollRunStatus.PAID ||
+      status === PayrollRunStatus.CLOSED
     ) {
       throw new BadRequestException('Payroll is locked');
     }
-    return run;
   }
 
   private async audit(

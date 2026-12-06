@@ -1,10 +1,16 @@
 import {
   BadRequestException,
+  ForbiddenException,
   Injectable,
   NotFoundException,
   Optional,
 } from '@nestjs/common';
-import { PaymentMethod, PaymentStatus, StudentFeeStatus } from '@prisma/client';
+import {
+  PaymentBranchAttribution,
+  PaymentMethod,
+  PaymentStatus,
+  StudentFeeStatus,
+} from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { SubscriptionsService } from '../subscriptions/subscriptions.service';
 import { ChapaService } from '../payments/chapa.service';
@@ -15,6 +21,34 @@ import { CreateFeeScheduleDto } from './dto/create-fee-schedule.dto';
 import { EmailService } from '../email/email.service';
 import { AcademicPromotionService } from '../results/academic-promotion.service';
 import { RecordPaymentDto } from './dto/record-payment.dto';
+import {
+  assertChapaVerification,
+  CHAPA_CURRENCY,
+  chapaCompletionBlock,
+  completedChapaRetryMatches,
+  providerReferenceConflict,
+  staffMayApprovePayment,
+  type ProviderVerification,
+} from './chapa-completion';
+import { availableCents, branchIdForNewFee, reminderAmountCents, unpaidCents } from './fee-balance';
+import {
+  buildInstallmentDrafts,
+  installmentCreationBlockReason,
+} from './installment-plan';
+import {
+  assertTargetsAvailable,
+  lockInstallments,
+  lockPayments,
+  lockStudentFees,
+  paymentAttributionData,
+  planHoldsForAmount,
+} from './payment-reservation';
+import {
+  receiptDecision,
+  studentSummaryDecision,
+  type FinanceActor,
+} from './finance-authorization';
+import { allocateReceiptNumber } from './receipt-number';
 
 export function computeAmountDue(
   totalCents: number,
@@ -342,45 +376,76 @@ export class FinanceService {
       ? StudentFeeStatus.SCHOLARSHIP
       : StudentFeeStatus.PENDING;
 
-    const fee = await this.prisma.studentFee.create({
-      data: {
-        schoolId,
-        studentProfileId,
-        feeTypeId: schedule.feeTypeId,
-        academicYearId: schedule.academicYearId,
-        feeScheduleId: schedule.id,
-        label: schedule.feeType.name,
-        totalAmountCents: schedule.amountCents,
-        discountPercent,
-        discountCents,
-        amountDueCents,
-        dueDate,
-        status,
-        isScholarship,
-      },
-    });
+    const drafts = buildInstallmentDrafts(
+      amountDueCents,
+      schedule.installmentCount,
+      dueDate,
+    );
 
-    const count = schedule.installmentCount;
-    if (count > 1) {
-      const perInstallment = Math.floor(amountDueCents / count);
-      const remainder = amountDueCents - perInstallment * count;
-      for (let i = 0; i < count; i++) {
-        const amount = perInstallment + (i === count - 1 ? remainder : 0);
-        const instDue = new Date(dueDate);
-        instDue.setMonth(instDue.getMonth() + i);
-        await this.prisma.feeInstallment.create({
-          data: {
+    return this.prisma.$transaction(async (tx) => {
+      const [currentEnrollment, branches] = await Promise.all([
+        tx.studentEnrollment.findFirst({
+          where: { studentProfileId, schoolId, isCurrent: true },
+          select: { schoolId: true, isCurrent: true },
+        }),
+        tx.branch.findMany({
+          where: { schoolId },
+          select: { id: true, schoolId: true, isDefault: true },
+        }),
+      ]);
+      const branchId = branchIdForNewFee({
+        schoolId,
+        currentEnrollment,
+        branches,
+      });
+      const fee = await tx.studentFee.create({
+        data: {
+          schoolId,
+          studentProfileId,
+          feeTypeId: schedule.feeTypeId,
+          academicYearId: schedule.academicYearId,
+          feeScheduleId: schedule.id,
+          label: schedule.feeType.name,
+          totalAmountCents: schedule.amountCents,
+          discountPercent,
+          discountCents,
+          amountDueCents,
+          dueDate,
+          status,
+          isScholarship,
+          branchId,
+        },
+      });
+      if (drafts.length > 0) {
+        const [feeLevelHolds, feeLevelAllocations] = await Promise.all([
+          tx.paymentFeeHold.count({
+            where: { studentFeeId: fee.id, installmentId: null },
+          }),
+          tx.paymentAllocation.count({
+            where: {
+              studentFeeId: fee.id,
+              installmentId: null,
+              payment: { status: PaymentStatus.COMPLETED },
+            },
+          }),
+        ]);
+        const block = installmentCreationBlockReason({
+          feeLevelHoldCount: feeLevelHolds,
+          completedFeeLevelAllocationCount: feeLevelAllocations,
+        });
+        if (block) throw new BadRequestException(block);
+        await tx.feeInstallment.createMany({
+          data: drafts.map((draft) => ({
             studentFeeId: fee.id,
-            number: i + 1,
-            amountCents: amount,
-            dueDate: instDue,
+            number: draft.number,
+            amountCents: draft.amountCents,
+            dueDate: draft.dueDate,
             status,
-          },
+          })),
         });
       }
-    }
-
-    return fee;
+      return fee;
+    });
   }
 
   async recalcFeeStatus(studentFeeId: string) {
@@ -456,10 +521,22 @@ export class FinanceService {
       orderBy: { paidAt: 'desc' },
       take: 20,
     });
+    const holds = await this.prisma.paymentFeeHold.findMany({
+      where: { schoolId, studentProfileId },
+      select: { studentFeeId: true, amountCents: true },
+    });
+    const reservedByFee = new Map<string, number>();
+    for (const hold of holds) {
+      reservedByFee.set(
+        hold.studentFeeId,
+        (reservedByFee.get(hold.studentFeeId) ?? 0) + hold.amountCents,
+      );
+    }
 
     const totalDue = fees.reduce((s, f) => s + f.amountDueCents, 0);
     const totalPaid = fees.reduce((s, f) => s + f.paidAmountCents, 0);
     const outstanding = totalDue - totalPaid;
+    const reservedCents = holds.reduce((sum, hold) => sum + hold.amountCents, 0);
 
     return {
       student: {
@@ -471,6 +548,8 @@ export class FinanceService {
       totalDueCents: totalDue,
       totalPaidCents: totalPaid,
       outstandingCents: outstanding,
+      reservedCents,
+      availableCents: outstanding - reservedCents,
       fees: fees.map((f) => ({
         id: f.id,
         label: f.label,
@@ -478,7 +557,13 @@ export class FinanceService {
         totalAmountCents: f.totalAmountCents,
         amountDueCents: f.amountDueCents,
         paidAmountCents: f.paidAmountCents,
-        balanceCents: f.amountDueCents - f.paidAmountCents,
+        reservedCents: reservedByFee.get(f.id) ?? 0,
+        balanceCents: unpaidCents(f.amountDueCents, f.paidAmountCents),
+        availableCents: availableCents(
+          f.amountDueCents,
+          f.paidAmountCents,
+          reservedByFee.get(f.id) ?? 0,
+        ),
         dueDate: f.dueDate,
         status: f.status,
         discountPercent: f.discountPercent,
@@ -511,11 +596,67 @@ export class FinanceService {
       );
     }
 
-    const receiptNumber = await this.nextReceiptNumber(schoolId);
-
     const touchedFeeIds = new Set<string>();
 
     const payment = await this.prisma.$transaction(async (tx) => {
+      const receiptNumber = await allocateReceiptNumber(tx);
+      const targets: Array<{
+        studentFeeId: string;
+        installmentId: string | null;
+        amountCents: number;
+        branchId: string | null;
+      }> = [];
+      for (const alloc of dto.allocations) {
+        let studentFeeId = alloc.studentFeeId ?? null;
+        const installmentId = alloc.installmentId ?? null;
+        if (!studentFeeId && !installmentId) {
+          throw new BadRequestException(
+            'Each allocation needs a fee or installment',
+          );
+        }
+        if (installmentId) {
+          const inst = await tx.feeInstallment.findUnique({
+            where: { id: installmentId },
+          });
+          if (!inst) throw new BadRequestException('Installment not found');
+          if (studentFeeId && studentFeeId !== inst.studentFeeId) {
+            throw new BadRequestException('Installment does not belong to the fee');
+          }
+          studentFeeId = inst.studentFeeId;
+        }
+        targets.push({
+          studentFeeId: studentFeeId!,
+          installmentId,
+          amountCents: alloc.amountCents,
+          branchId: null,
+        });
+      }
+      await lockStudentFees(
+        tx,
+        targets.map((target) => target.studentFeeId),
+      );
+      await lockInstallments(
+        tx,
+        targets.flatMap((target) =>
+          target.installmentId ? [target.installmentId] : [],
+        ),
+      );
+      await assertTargetsAvailable(
+        tx,
+        schoolId,
+        dto.studentProfileId,
+        targets,
+      );
+      const fees = await tx.studentFee.findMany({
+        where: { id: { in: targets.map((target) => target.studentFeeId) } },
+        select: { id: true, branchId: true },
+      });
+      const branchByFee = new Map(fees.map((fee) => [fee.id, fee.branchId]));
+      const drafts = targets.map((target) => ({
+        ...target,
+        branchId: branchByFee.get(target.studentFeeId) ?? null,
+      }));
+      const attribution = paymentAttributionData(drafts);
       const p = await tx.payment.create({
         data: {
           schoolId,
@@ -528,43 +669,31 @@ export class FinanceService {
           notes: dto.notes?.trim() ?? null,
           recordedBy,
           paidAt: dto.paidAt ? new Date(dto.paidAt) : new Date(),
+          branchAttribution: attribution.branchAttribution,
+          branchId: attribution.branchId,
         },
       });
 
-      for (const alloc of dto.allocations) {
+      for (const target of drafts) {
         await tx.paymentAllocation.create({
           data: {
             paymentId: p.id,
-            studentFeeId: alloc.studentFeeId ?? null,
-            installmentId: alloc.installmentId ?? null,
-            amountCents: alloc.amountCents,
+            studentFeeId: target.studentFeeId,
+            installmentId: target.installmentId,
+            amountCents: target.amountCents,
           },
         });
-
-        if (alloc.installmentId) {
-          const inst = await tx.feeInstallment.findUnique({
-            where: { id: alloc.installmentId },
+        if (target.installmentId) {
+          await tx.feeInstallment.update({
+            where: { id: target.installmentId },
+            data: { paidAmountCents: { increment: target.amountCents } },
           });
-          if (inst) {
-            await tx.feeInstallment.update({
-              where: { id: inst.id },
-              data: {
-                paidAmountCents: inst.paidAmountCents + alloc.amountCents,
-              },
-            });
-            await tx.studentFee.update({
-              where: { id: inst.studentFeeId },
-              data: { paidAmountCents: { increment: alloc.amountCents } },
-            });
-            touchedFeeIds.add(inst.studentFeeId);
-          }
-        } else if (alloc.studentFeeId) {
-          await tx.studentFee.update({
-            where: { id: alloc.studentFeeId },
-            data: { paidAmountCents: { increment: alloc.amountCents } },
-          });
-          touchedFeeIds.add(alloc.studentFeeId);
         }
+        await tx.studentFee.update({
+          where: { id: target.studentFeeId },
+          data: { paidAmountCents: { increment: target.amountCents } },
+        });
+        touchedFeeIds.add(target.studentFeeId);
       }
 
       return p;
@@ -578,7 +707,11 @@ export class FinanceService {
     return this.getPaymentReceipt(schoolId, payment.id);
   }
 
-  async getPaymentReceipt(schoolId: string, paymentId: string) {
+  async getPaymentReceipt(
+    schoolId: string,
+    paymentId: string,
+    viewer?: FinanceActor,
+  ) {
     const payment = await this.prisma.payment.findFirst({
       where: { id: paymentId, schoolId },
       include: {
@@ -599,6 +732,33 @@ export class FinanceService {
     if (!payment) {
       throw new NotFoundException('Payment not found');
     }
+    if (viewer) {
+      const parentLinked =
+        viewer.role === 'parent'
+          ? !!(await this.prisma.parentStudent.findUnique({
+              where: {
+                parentId_studentId: {
+                  parentId: viewer.id,
+                  studentId: payment.studentProfileId,
+                },
+              },
+            }))
+          : false;
+      const decision = receiptDecision({
+        actor: viewer,
+        payment: {
+          schoolId: payment.schoolId,
+          studentProfileId: payment.studentProfileId,
+        },
+        parentLinked,
+      });
+      if (decision === 'forbidden') {
+        throw new ForbiddenException('Insufficient permissions');
+      }
+      if (decision !== 'allow') {
+        throw new NotFoundException('Payment not found');
+      }
+    }
 
     const summary = await this.getStudentFinanceSummary(
       schoolId,
@@ -618,24 +778,6 @@ export class FinanceService {
     };
   }
 
-  private async nextReceiptNumber(schoolId: string): Promise<string> {
-    const year = new Date().getFullYear();
-    const prefix = `C1-${year}-`;
-    const last = await this.prisma.payment.findFirst({
-      where: {
-        schoolId,
-        receiptNumber: { startsWith: prefix },
-      },
-      orderBy: { receiptNumber: 'desc' },
-    });
-    let seq = 1;
-    if (last) {
-      const part = last.receiptNumber.slice(prefix.length);
-      seq = parseInt(part, 10) + 1;
-    }
-    return `${prefix}${String(seq).padStart(5, '0')}`;
-  }
-
   async getAnalytics(schoolId: string, month?: string) {
     const now = month ? new Date(`${month}-01`) : new Date();
     const start = new Date(now.getFullYear(), now.getMonth(), 1);
@@ -650,7 +792,7 @@ export class FinanceService {
       );
     }
 
-    const [fees, paymentsInMonth, allPayments, trendPayments] =
+    const [fees, paymentsInMonth, allPayments, trendPayments, attributedPayments, reserved] =
       await Promise.all([
         this.prisma.studentFee.findMany({
           where: { schoolId },
@@ -681,6 +823,18 @@ export class FinanceService {
             paidAt: { gte: trendStart, lte: end },
           },
           select: { amountCents: true, paidAt: true },
+        }),
+        this.prisma.payment.findMany({
+          where: { schoolId, status: PaymentStatus.COMPLETED },
+          select: {
+            amountCents: true,
+            branchAttribution: true,
+            branchId: true,
+          },
+        }),
+        this.prisma.paymentFeeHold.aggregate({
+          where: { schoolId },
+          _sum: { amountCents: true },
         }),
       ]);
 
@@ -736,11 +890,42 @@ export class FinanceService {
       statusTotals.set(fee.status, statusRow);
     }
 
+    const unattributedCollectedCents = attributedPayments
+      .filter((payment) => payment.branchAttribution === PaymentBranchAttribution.UNATTRIBUTED)
+      .reduce((sum, payment) => sum + payment.amountCents, 0);
+    const branchBuckets = new Map<string, number>();
+    for (const payment of attributedPayments) {
+      if (
+        payment.branchAttribution === PaymentBranchAttribution.BRANCH &&
+        payment.branchId
+      ) {
+        branchBuckets.set(
+          payment.branchId,
+          (branchBuckets.get(payment.branchId) ?? 0) + payment.amountCents,
+        );
+      }
+    }
+    const branchCollectedCents = [...branchBuckets.values()].reduce(
+      (sum, cents) => sum + cents,
+      0,
+    );
+    const schoolCollectedCents = unattributedCollectedCents + branchCollectedCents;
+    const reservedCents = reserved._sum.amountCents ?? 0;
+
     return {
       month: `${start.getFullYear()}-${String(start.getMonth() + 1).padStart(2, '0')}`,
       expectedRevenueCents: expectedRevenue,
       collectedCents: collected,
       outstandingCents: outstanding,
+      reservedCents,
+      availableCents: outstanding - reservedCents,
+      unattributedCollectedCents,
+      branchCollectedCents,
+      schoolCollectedCents,
+      branchCollections: [...branchBuckets.entries()].map(([branchId, collectedCents]) => ({
+        branchId,
+        collectedCents,
+      })),
       collectedThisMonthCents: paymentsInMonth._sum.amountCents ?? 0,
       paidStudents: paidProfiles.size,
       unpaidStudents: Math.max(0, studentsWithFees.size - paidProfiles.size),
@@ -781,13 +966,31 @@ export class FinanceService {
       orderBy: { dueDate: 'asc' },
     });
 
+    const holds = await this.prisma.paymentFeeHold.findMany({
+      where: { schoolId, studentFeeId: { in: fees.map((fee) => fee.id) } },
+      select: { studentFeeId: true, amountCents: true },
+    });
+    const reservedByFee = new Map<string, number>();
+    for (const hold of holds) {
+      reservedByFee.set(
+        hold.studentFeeId,
+        (reservedByFee.get(hold.studentFeeId) ?? 0) + hold.amountCents,
+      );
+    }
     const header =
-      'Student,Grade,Fee,Amount Due (ETB),Paid (ETB),Balance (ETB),Due Date,Status\n';
+      'Student,Grade,Fee,Amount Due (ETB),Paid (ETB),Reserved (ETB),Available (ETB),Branch,Due Date,Status\n';
     const rows = fees
       .map((f) => {
         const name = `${f.studentProfile.user.firstName} ${f.studentProfile.user.lastName}`;
-        const balance = (f.amountDueCents - f.paidAmountCents) / 100;
-        return `"${name}",${f.studentProfile.grade.name},${f.feeType.name},${f.amountDueCents / 100},${f.paidAmountCents / 100},${balance},${f.dueDate.toISOString().slice(0, 10)},${f.status}`;
+        const unpaid = unpaidCents(f.amountDueCents, f.paidAmountCents);
+        const reservedCents = reservedByFee.get(f.id) ?? 0;
+        const available = availableCents(
+          f.amountDueCents,
+          f.paidAmountCents,
+          reservedCents,
+        );
+        const branch = f.branchId ?? 'UNATTRIBUTED';
+        return `"${name}",${f.studentProfile.grade.name},${f.feeType.name},${f.amountDueCents / 100},${f.paidAmountCents / 100},${reservedCents / 100},${available / 100},${branch},${f.dueDate.toISOString().slice(0, 10)},${f.status}`;
       })
       .join('\n');
     return header + rows;
@@ -822,16 +1025,33 @@ export class FinanceService {
       },
     });
 
+    const holds = await this.prisma.paymentFeeHold.findMany({
+      where: { schoolId, studentFeeId: { in: fees.map((fee) => fee.id) } },
+      select: { studentFeeId: true, amountCents: true },
+    });
+    const reservedByFee = new Map<string, number>();
+    for (const hold of holds) {
+      reservedByFee.set(
+        hold.studentFeeId,
+        (reservedByFee.get(hold.studentFeeId) ?? 0) + hold.amountCents,
+      );
+    }
+
     let sent = 0;
     for (const fee of fees) {
-      const balance = fee.amountDueCents - fee.paidAmountCents;
+      const available = reminderAmountCents(
+        fee.amountDueCents,
+        fee.paidAmountCents,
+        reservedByFee.get(fee.id) ?? 0,
+      );
+      if (available == null) continue;
       const parentIds = [
         ...new Set(fee.studentProfile.parents.map((p) => p.parentId)),
       ];
       if (parentIds.length === 0) continue;
 
       const title = `Fee reminder: ${fee.feeType.name}`;
-      const body = `Tuition/fee for ${fee.studentProfile.user.firstName} is due in ${daysBeforeDue} days.\n\nOutstanding balance: ${formatEtb(balance)} ETB`;
+      const body = `Tuition/fee for ${fee.studentProfile.user.firstName} is due in ${daysBeforeDue} days.\n\nAmount still available to pay: ${formatEtb(available)} ETB`;
 
       await this.prisma.parentNotification.createMany({
         data: parentIds.map((parentId) => ({
@@ -874,6 +1094,8 @@ export class FinanceService {
             name: summary.student.name,
             grade: summary.student.grade,
             outstandingCents: summary.outstandingCents,
+            reservedCents: summary.reservedCents,
+            availableCents: summary.availableCents,
             totalPaidCents: summary.totalPaidCents,
           };
         }),
@@ -951,6 +1173,8 @@ export class FinanceService {
       student: summary.student,
       items: dueItems,
       totalDueCents: dueItems.reduce((s, i) => s + i.amountCents, 0),
+      reservedCents: summary.reservedCents,
+      availableCents: summary.availableCents,
       pendingSubmissions: pendingPayments,
       paymentInstructions: {
         methods,
@@ -1015,28 +1239,51 @@ export class FinanceService {
     if (!parent) {
       throw new NotFoundException('Parent account not found');
     }
-    if (amountCents > summary.outstandingCents) {
+    if (amountCents > summary.availableCents) {
       throw new BadRequestException(
-        `Amount cannot exceed outstanding balance (${formatEtb(summary.outstandingCents)})`,
+        `Amount cannot exceed available balance (${formatEtb(summary.availableCents)})`,
       );
     }
 
-    const receiptNumber = await this.nextReceiptNumber(schoolId);
-    const txRef = `C1-${receiptNumber}`;
-
-    const payment = await this.prisma.payment.create({
-      data: {
+    const payment = await this.prisma.$transaction(async (tx) => {
+      const receiptNumber = await allocateReceiptNumber(tx);
+      const txRef = `C1-${receiptNumber}`;
+      const drafts = await planHoldsForAmount(
+        tx,
         schoolId,
         studentProfileId,
-        receiptNumber,
         amountCents,
-        method: PaymentMethod.CHAPA,
-        status: PaymentStatus.PENDING,
-        reference: txRef,
-        submittedBy: parentId,
-        notes: 'Chapa online payment — awaiting confirmation',
-      },
+      );
+      const attribution = paymentAttributionData(drafts);
+      const created = await tx.payment.create({
+        data: {
+          schoolId,
+          studentProfileId,
+          receiptNumber,
+          amountCents,
+          method: PaymentMethod.CHAPA,
+          status: PaymentStatus.PENDING,
+          reference: txRef,
+          submittedBy: parentId,
+          notes: 'Chapa online payment — awaiting confirmation',
+          branchAttribution: attribution.branchAttribution,
+          branchId: attribution.branchId,
+        },
+      });
+      await lockPayments(tx, [created.id]);
+      await tx.paymentFeeHold.createMany({
+        data: drafts.map((draft) => ({
+          paymentId: created.id,
+          schoolId,
+          studentProfileId,
+          studentFeeId: draft.studentFeeId,
+          installmentId: draft.installmentId,
+          amountCents: draft.amountCents,
+        })),
+      });
+      return { created, txRef, receiptNumber };
     });
+    const { txRef, receiptNumber } = payment;
 
     const webAppUrl =
       process.env.WEB_APP_URL?.trim() || 'http://localhost:3000';
@@ -1048,7 +1295,7 @@ export class FinanceService {
     try {
       ({ checkout_url } = await this.chapaService.initializeTransaction({
         amount: String(amountCents / 100),
-        currency: 'ETB',
+        currency: CHAPA_CURRENCY,
         email: parent.email,
         first_name: parent.firstName,
         last_name: parent.lastName,
@@ -1062,7 +1309,7 @@ export class FinanceService {
         },
       }));
     } catch (err) {
-      await this.prisma.payment.delete({ where: { id: payment.id } });
+      await this.prisma.payment.delete({ where: { id: payment.created.id } });
       throw new BadRequestException(
         err instanceof Error
           ? err.message
@@ -1111,36 +1358,85 @@ export class FinanceService {
     if (!payment) {
       throw new NotFoundException('Chapa payment not found');
     }
-    if (payment.status === PaymentStatus.COMPLETED) {
+    const block = chapaCompletionBlock(payment.status);
+    if (block && block !== 'already-completed') {
+      throw new BadRequestException(block);
+    }
+
+    let verified;
+    try {
+      verified = await this.chapaService.verifyTransaction(txRef);
+    } catch (err) {
+      throw new BadRequestException(
+        err instanceof Error ? err.message : 'Chapa verification failed',
+      );
+    }
+    const verification: ProviderVerification = {
+      status: verified.status,
+      amount: verified.amount,
+      currency: verified.currency,
+      txRef: verified.tx_ref,
+      providerReference: verified.reference,
+    };
+    try {
+      assertChapaVerification(
+        {
+          txRef,
+          amountCents: payment.amountCents,
+          currency: CHAPA_CURRENCY,
+          reference: payment.reference,
+        },
+        verification,
+      );
+    } catch (err) {
+      throw new BadRequestException(
+        err instanceof Error ? err.message : 'Chapa verification failed',
+      );
+    }
+    if (
+      block === 'already-completed' &&
+      !completedChapaRetryMatches(
+        payment.reference,
+        verification.txRef,
+        verification.providerReference,
+      )
+    ) {
+      throw new BadRequestException(
+        'Chapa transaction does not belong to this payment',
+      );
+    }
+    if (block === 'already-completed') {
       return this.getPaymentReceipt(payment.schoolId, payment.id);
     }
-    if (payment.status !== PaymentStatus.PENDING) {
-      throw new BadRequestException('Payment is not pending');
+
+    try {
+      return await this.approvePendingPayment(
+        payment.schoolId,
+        payment.id,
+        payment.submittedBy ?? 'chapa',
+        verification,
+      );
+    } catch (err) {
+      const raced =
+        err instanceof BadRequestException || err instanceof NotFoundException;
+      const current = raced
+        ? await this.prisma.payment.findFirst({
+            where: { id: payment.id, schoolId: payment.schoolId },
+            select: { status: true, reference: true },
+          })
+        : null;
+      if (
+        current?.status === PaymentStatus.COMPLETED &&
+        completedChapaRetryMatches(
+          current.reference,
+          verification.txRef,
+          verification.providerReference,
+        )
+      ) {
+        return this.getPaymentReceipt(payment.schoolId, payment.id);
+      }
+      throw err;
     }
-
-    const verified = await this.chapaService.verifyTransaction(txRef);
-    if (verified.status !== 'success') {
-      throw new BadRequestException('Chapa payment was not successful');
-    }
-
-    const paidCents = Math.round(parseFloat(verified.amount) * 100);
-    if (paidCents !== payment.amountCents) {
-      throw new BadRequestException('Paid amount does not match expected fee');
-    }
-
-    await this.prisma.payment.update({
-      where: { id: payment.id },
-      data: {
-        reference: `${txRef}|${verified.reference}`,
-        notes: `Chapa payment confirmed (ref ${verified.reference})`,
-      },
-    });
-
-    return this.approvePendingPayment(
-      payment.schoolId,
-      payment.id,
-      payment.submittedBy ?? 'chapa',
-    );
   }
 
   private findChapaPaymentByTxRef(txRef: string, parentId?: string) {
@@ -1225,31 +1521,54 @@ export class FinanceService {
       schoolId,
       studentProfileId,
     );
-    if (input.amountCents > summary.outstandingCents) {
+    if (input.amountCents > summary.availableCents) {
       throw new BadRequestException(
-        `Amount cannot exceed outstanding balance (${formatEtb(summary.outstandingCents)})`,
+        `Amount cannot exceed available balance (${formatEtb(summary.availableCents)})`,
       );
     }
 
-    const receiptNumber = await this.nextReceiptNumber(schoolId);
     const methodLabel =
       method === PaymentMethod.TELEBIRR ? 'Telebirr' : 'bank transfer';
 
-    const payment = await this.prisma.payment.create({
-      data: {
+    const payment = await this.prisma.$transaction(async (tx) => {
+      const receiptNumber = await allocateReceiptNumber(tx);
+      const drafts = await planHoldsForAmount(
+        tx,
         schoolId,
         studentProfileId,
-        receiptNumber,
-        amountCents: input.amountCents,
-        method,
-        status: PaymentStatus.PENDING,
-        reference: input.reference.trim(),
-        proofUrl: input.proofUrl?.trim() || null,
-        submittedBy: parentId,
-        notes:
-          input.notes?.trim() ||
-          `Parent ${methodLabel} — awaiting finance verification`,
-      },
+        input.amountCents,
+      );
+      const attribution = paymentAttributionData(drafts);
+      const created = await tx.payment.create({
+        data: {
+          schoolId,
+          studentProfileId,
+          receiptNumber,
+          amountCents: input.amountCents,
+          method,
+          status: PaymentStatus.PENDING,
+          reference: input.reference.trim(),
+          proofUrl: input.proofUrl?.trim() || null,
+          submittedBy: parentId,
+          notes:
+            input.notes?.trim() ||
+            `Parent ${methodLabel} — awaiting finance verification`,
+          branchAttribution: attribution.branchAttribution,
+          branchId: attribution.branchId,
+        },
+      });
+      await lockPayments(tx, [created.id]);
+      await tx.paymentFeeHold.createMany({
+        data: drafts.map((draft) => ({
+          paymentId: created.id,
+          schoolId,
+          studentProfileId,
+          studentFeeId: draft.studentFeeId,
+          installmentId: draft.installmentId,
+          amountCents: draft.amountCents,
+        })),
+      });
+      return created;
     });
 
     return {
@@ -1313,64 +1632,150 @@ export class FinanceService {
     schoolId: string,
     paymentId: string,
     recordedBy: string,
+    chapaVerification?: ProviderVerification,
   ) {
     await this.subscriptionsService.assertActive(schoolId);
 
     const pending = await this.prisma.payment.findFirst({
       where: { id: paymentId, schoolId, status: PaymentStatus.PENDING },
+      include: { holds: true },
     });
     if (!pending) {
       throw new NotFoundException('Pending payment not found');
     }
-
-    const summary = await this.getStudentFinanceSummary(
-      schoolId,
-      pending.studentProfileId,
-    );
-    const allocations = this.buildAutoAllocations(
-      summary.fees.filter((f) => f.balanceCents > 0),
-      pending.amountCents,
-    );
-
-    if (allocations.length === 0) {
+    if (!staffMayApprovePayment(pending.method) && !chapaVerification) {
       throw new BadRequestException(
-        'No outstanding fees to apply this payment to',
+        'Chapa payments are completed only after the provider verifies the transaction',
       );
     }
-
-    const allocSum = allocations.reduce((s, a) => s + a.amountCents, 0);
-    if (allocSum !== pending.amountCents) {
+    if (pending.method !== PaymentMethod.CHAPA && chapaVerification) {
       throw new BadRequestException(
-        'Payment amount does not match allocatable fee balances',
+        'Provider verification does not apply to this payment',
       );
+    }
+    if (pending.holds.length === 0) {
+      throw new BadRequestException('Pending payment has no fee reservation');
     }
 
     const touchedFeeIds = new Set<string>();
 
     await this.prisma.$transaction(async (tx) => {
+      await lockStudentFees(
+        tx,
+        pending.holds.map((hold) => hold.studentFeeId),
+      );
+      await lockInstallments(
+        tx,
+        pending.holds.flatMap((hold) =>
+          hold.installmentId ? [hold.installmentId] : [],
+        ),
+      );
+      await lockPayments(tx, [pending.id]);
+      const again = await tx.payment.findFirst({
+        where: { id: pending.id, schoolId },
+        include: { holds: true },
+      });
+      if (!again || again.status !== PaymentStatus.PENDING) {
+        throw new BadRequestException('Payment is no longer pending');
+      }
+      if (chapaVerification) {
+        try {
+          assertChapaVerification(
+            {
+              txRef: chapaVerification.txRef,
+              amountCents: again.amountCents,
+              currency: CHAPA_CURRENCY,
+              reference: again.reference,
+            },
+            chapaVerification,
+          );
+        } catch (err) {
+          throw new BadRequestException(
+            err instanceof Error ? err.message : 'Chapa verification failed',
+          );
+        }
+        const others = await tx.payment.findMany({
+          where: {
+            id: { not: again.id },
+            method: PaymentMethod.CHAPA,
+            OR: [
+              { reference: chapaVerification.providerReference },
+              {
+                reference: {
+                  endsWith: `|${chapaVerification.providerReference}`,
+                },
+              },
+            ],
+          },
+          select: { reference: true },
+        });
+        if (
+          providerReferenceConflict(
+            others.map((row) => row.reference ?? ''),
+            chapaVerification.txRef,
+            chapaVerification.providerReference,
+          )
+        ) {
+          throw new BadRequestException(
+            'Chapa provider reference is already used',
+          );
+        }
+      }
+      const drafts = again.holds.map((hold) => ({
+        studentFeeId: hold.studentFeeId,
+        installmentId: hold.installmentId,
+        amountCents: hold.amountCents,
+        branchId: null as string | null,
+      }));
+      const holdSum = drafts.reduce((sum, draft) => sum + draft.amountCents, 0);
+      if (holdSum !== again.amountCents) {
+        throw new BadRequestException(
+          'Reserved amount does not match the payment',
+        );
+      }
+      await assertTargetsAvailable(
+        tx,
+        schoolId,
+        again.studentProfileId,
+        drafts,
+        again.id,
+      );
+      for (const draft of drafts) {
+        await tx.paymentAllocation.create({
+          data: {
+            paymentId: again.id,
+            studentFeeId: draft.studentFeeId,
+            installmentId: draft.installmentId,
+            amountCents: draft.amountCents,
+          },
+        });
+        if (draft.installmentId) {
+          await tx.feeInstallment.update({
+            where: { id: draft.installmentId },
+            data: { paidAmountCents: { increment: draft.amountCents } },
+          });
+        }
+        await tx.studentFee.update({
+          where: { id: draft.studentFeeId },
+          data: { paidAmountCents: { increment: draft.amountCents } },
+        });
+        touchedFeeIds.add(draft.studentFeeId);
+      }
+      await tx.paymentFeeHold.deleteMany({ where: { paymentId: again.id } });
       await tx.payment.update({
-        where: { id: pending.id },
+        where: { id: again.id },
         data: {
           status: PaymentStatus.COMPLETED,
           recordedBy,
           paidAt: new Date(),
+          ...(chapaVerification
+            ? {
+                reference: `${chapaVerification.txRef}|${chapaVerification.providerReference}`,
+                notes: `Chapa payment confirmed (ref ${chapaVerification.providerReference})`,
+              }
+            : {}),
         },
       });
-
-      for (const alloc of allocations) {
-        await tx.paymentAllocation.create({
-          data: {
-            paymentId: pending.id,
-            studentFeeId: alloc.studentFeeId,
-            amountCents: alloc.amountCents,
-          },
-        });
-        await tx.studentFee.update({
-          where: { id: alloc.studentFeeId },
-          data: { paidAmountCents: { increment: alloc.amountCents } },
-        });
-        touchedFeeIds.add(alloc.studentFeeId);
-      }
     });
 
     for (const feeId of touchedFeeIds) {
@@ -1397,20 +1802,41 @@ export class FinanceService {
   ) {
     const pending = await this.prisma.payment.findFirst({
       where: { id: paymentId, schoolId, status: PaymentStatus.PENDING },
+      include: { holds: true },
     });
     if (!pending) {
       throw new NotFoundException('Pending payment not found');
     }
 
-    await this.prisma.payment.update({
-      where: { id: pending.id },
-      data: {
-        status: PaymentStatus.FAILED,
-        recordedBy,
-        notes: reason?.trim()
-          ? `Rejected: ${reason.trim()}`
-          : 'Rejected by finance office',
-      },
+    await this.prisma.$transaction(async (tx) => {
+      await lockStudentFees(
+        tx,
+        pending.holds.map((hold) => hold.studentFeeId),
+      );
+      await lockInstallments(
+        tx,
+        pending.holds.flatMap((hold) =>
+          hold.installmentId ? [hold.installmentId] : [],
+        ),
+      );
+      await lockPayments(tx, [pending.id]);
+      const again = await tx.payment.findFirst({
+        where: { id: pending.id, schoolId },
+      });
+      if (!again || again.status !== PaymentStatus.PENDING) {
+        throw new BadRequestException('Payment is no longer pending');
+      }
+      await tx.paymentFeeHold.deleteMany({ where: { paymentId: pending.id } });
+      await tx.payment.update({
+        where: { id: pending.id },
+        data: {
+          status: PaymentStatus.FAILED,
+          recordedBy,
+          notes: reason?.trim()
+            ? `Rejected: ${reason.trim()}`
+            : 'Rejected by finance office',
+        },
+      });
     });
 
     return { id: pending.id, status: 'FAILED' };
@@ -1510,19 +1936,35 @@ export class FinanceService {
     userId: string,
     schoolId: string,
     studentProfileId: string,
+    permissions: readonly string[] = [],
   ) {
-    if (role === 'admin' || role === 'teacher') return;
-    if (role === 'student') {
-      const profile = await this.prisma.studentProfile.findFirst({
-        where: { id: studentProfileId, userId, schoolId },
-      });
-      if (!profile) throw new NotFoundException('Student not found');
-      return;
+    const student = await this.prisma.studentProfile.findFirst({
+      where: { id: studentProfileId },
+      select: { schoolId: true, userId: true },
+    });
+    const parentLinked =
+      role === 'parent' && student?.schoolId === schoolId
+        ? !!(await this.prisma.parentStudent.findUnique({
+            where: {
+              parentId_studentId: {
+                parentId: userId,
+                studentId: studentProfileId,
+              },
+            },
+          }))
+        : false;
+    const decision = studentSummaryDecision({
+      actor: { id: userId, role, schoolId, permissions },
+      student,
+      parentLinked,
+    });
+    if (decision === 'allow') return;
+    if (decision === 'forbidden') {
+      throw new ForbiddenException('Insufficient permissions');
     }
-    if (role === 'parent') {
-      await this.assertParentAccess(userId, studentProfileId);
-      return;
+    if (role === 'parent' && student?.schoolId === schoolId) {
+      throw new NotFoundException('Student not linked to this parent');
     }
-    throw new NotFoundException('Not allowed');
+    throw new NotFoundException('Student not found');
   }
 }

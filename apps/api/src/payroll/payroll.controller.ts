@@ -24,6 +24,7 @@ import { SchoolModuleGuard } from '../common/guards/school-module.guard';
 import { SchoolTenantGuard } from '../common/guards/school-tenant.guard';
 import { SchoolPermission } from '../common/permissions/school-permissions';
 import {
+  CreateBranchAllocationDto,
   CreateEmployeeCompensationDto,
   CreatePayrollPeriodDto,
   PayrollAdjustmentDto,
@@ -105,6 +106,13 @@ export class PayrollController {
     return this.payroll.updateComponent(user.schoolId, id, dto);
   }
 
+  @Get('historical-source-gaps')
+  @Roles('admin', 'staff')
+  @RequirePermissions(SchoolPermission.PAYROLL_VIEW)
+  historicalSourceGaps(@CurrentUser() user: AuthUser) {
+    return this.payroll.listHistoricalSourceGaps(user.schoolId);
+  }
+
   @Get('employees/:userId/compensation')
   @Roles('admin', 'staff')
   @RequirePermissions(SchoolPermission.PAYROLL_VIEW)
@@ -121,6 +129,17 @@ export class PayrollController {
     @Body() dto: CreateEmployeeCompensationDto,
   ) {
     return this.payroll.createCompensation(user.schoolId, user.id, userId, dto);
+  }
+
+  @Post('employees/:userId/branch-allocation')
+  @Roles('admin', 'staff')
+  @RequirePermissions(SchoolPermission.PAYROLL_SETTINGS)
+  createBranchAllocation(
+    @CurrentUser() user: AuthUser,
+    @Param('userId') userId: string,
+    @Body() dto: CreateBranchAllocationDto,
+  ) {
+    return this.payroll.createBranchAllocationVersion(user.schoolId, userId, dto);
   }
 
   @Get('periods')

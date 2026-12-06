@@ -86,21 +86,32 @@ export class SchoolsService {
     const id = `school_${randomBytes(6).toString('hex')}`;
 
     try {
-      const school = await this.prisma.school.create({
-        data: {
-          id,
-          name: input.name.trim(),
-          slug,
-          joinCode,
-          schoolType: input.schoolType as never,
-          address: input.address?.trim() || null,
-          email: input.email?.trim() || null,
-          logoUrl: input.logoUrl?.trim() || null,
-          country: input.country?.trim() || null,
-          phone: input.phone?.trim() || null,
-          setupComplete: false,
-          status: SchoolStatus.TRIAL,
-        },
+      const school = await this.prisma.$transaction(async (tx) => {
+        const created = await tx.school.create({
+          data: {
+            id,
+            name: input.name.trim(),
+            slug,
+            joinCode,
+            schoolType: input.schoolType as never,
+            address: input.address?.trim() || null,
+            email: input.email?.trim() || null,
+            logoUrl: input.logoUrl?.trim() || null,
+            country: input.country?.trim() || null,
+            phone: input.phone?.trim() || null,
+            setupComplete: false,
+            status: SchoolStatus.TRIAL,
+          },
+        });
+        await tx.branch.create({
+          data: {
+            schoolId: created.id,
+            name: created.name,
+            code: 'MAIN',
+            isDefault: true,
+          },
+        });
+        return created;
       });
       await this.subscriptionsService.createTrial(school.id);
       await this.permissionsService.ensureSchoolRoleTemplates(school.id);

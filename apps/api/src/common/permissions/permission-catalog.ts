@@ -429,20 +429,24 @@ export function expandPermissionPatterns(patterns: string[]): PermissionKey[] {
   return [...set];
 }
 
+function grantsPermission(userPermissions: string[], required: string): boolean {
+  if (userPermissions.includes(required)) return true;
+  if (required.endsWith('.*')) {
+    const prefix = required.slice(0, -2);
+    return userPermissions.some((permission) => permission.startsWith(`${prefix}.`));
+  }
+  const [category] = required.split('.');
+  if (userPermissions.includes(`${category}.*`)) return true;
+  // finance.manage includes finance viewing. Other modules stay exact.
+  return (
+    required === 'finance.read' && userPermissions.includes('finance.manage')
+  );
+}
+
 export function permissionMatches(
   userPermissions: string[],
   required: string | string[],
 ): boolean {
   const needed = Array.isArray(required) ? required : [required];
-  return needed.every((req) => {
-    if (userPermissions.includes(req)) {
-      return true;
-    }
-    if (req.endsWith('.*')) {
-      const prefix = req.slice(0, -2);
-      return userPermissions.some((p) => p.startsWith(`${prefix}.`));
-    }
-    const [category] = req.split('.');
-    return userPermissions.includes(`${category}.*`);
-  });
+  return needed.every((req) => grantsPermission(userPermissions, req));
 }

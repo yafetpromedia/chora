@@ -196,6 +196,7 @@ export const staffAttendanceUiAm = {
   recentRecords: "የቅርብ መዝገቦች",
   dayOne: "1 ቀን",
   daysMany: "{count} ቀናት",
+  historyLoading: "መዝገቦች በመጫን ላይ…",
   noRecordsTitle: "እስካሁን መዝገብ የለም",
   noRecordsSub: "መግቢያዎች እና በእጅ ምልክቶች እዚህ ይታያሉ።",
   historyIn: "ግባ",
